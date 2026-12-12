@@ -46,7 +46,13 @@ def upgrade() -> None:
             ondelete="CASCADE",
         ),
         sa.PrimaryKeyConstraint("id", name="pk_financial_records"),
-        sa.UniqueConstraint("business_id", "id", name="uq_financial_records_business_id_id"),
+        sa.UniqueConstraint(
+            "business_id",
+            "id",
+            "record_type",
+            "currency_code",
+            name="uq_financial_records_repayment_reference",
+        ),
     )
     op.create_index("ix_financial_records_business_id", "financial_records", ["business_id"])
 
@@ -55,12 +61,22 @@ def upgrade() -> None:
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("business_id", sa.Uuid(), nullable=False),
         sa.Column("credit_record_id", sa.Uuid(), nullable=False),
+        sa.Column(
+            "credit_record_type",
+            sa.String(length=20),
+            server_default="credit_sale",
+            nullable=False,
+        ),
         sa.Column("amount_minor", sa.BigInteger(), nullable=False),
         sa.Column("currency_code", sa.String(length=3), nullable=False),
         sa.Column("received_on", sa.Date(), nullable=False),
         sa.Column("note", sa.String(length=500), nullable=True),
         sa.Column(
             "created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+        ),
+        sa.CheckConstraint(
+            "credit_record_type = 'credit_sale'",
+            name="ck_credit_repayments_credit_repayment_source_must_be_credit_sale",
         ),
         sa.CheckConstraint(
             "amount_minor > 0",
@@ -71,9 +87,14 @@ def upgrade() -> None:
             name="ck_credit_repayments_credit_repayment_currency_code_length",
         ),
         sa.ForeignKeyConstraint(
-            ["business_id", "credit_record_id"],
-            ["financial_records.business_id", "financial_records.id"],
-            name="fk_credit_repayments_business_credit_record",
+            ["business_id", "credit_record_id", "credit_record_type", "currency_code"],
+            [
+                "financial_records.business_id",
+                "financial_records.id",
+                "financial_records.record_type",
+                "financial_records.currency_code",
+            ],
+            name="fk_credit_repayments_credit_sale_same_currency",
             ondelete="CASCADE",
         ),
         sa.PrimaryKeyConstraint("id", name="pk_credit_repayments"),
