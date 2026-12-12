@@ -98,7 +98,5 @@ class CreditRepayment(Base):
             name="credit_repayment_source_must_be_credit_sale",
         ),
         CheckConstraint("amount_minor > 0", name="credit_repayment_amount_positive"),
-        CheckConstraint(
-            "length(currency_code) = 3", name="credit_repayment_currency_code_length"
-        ),
+        CheckConstraint("length(currency_code) = 3", name="credit_repayment_currency_code_length"),
     )
