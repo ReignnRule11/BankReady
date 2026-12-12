@@ -2,8 +2,8 @@ import uuid
 from datetime import date, datetime
 
 from sqlalchemy import (
-    CheckConstraint,
     BigInteger,
+    CheckConstraint,
     Date,
     DateTime,
     ForeignKey,
