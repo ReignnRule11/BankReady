@@ -1,9 +1,10 @@
 from uuid import UUID
 
-from app.models import BusinessMembership
 from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+
+from app.models import BusinessMembership
 
 
 BUSINESS_ROLES = frozenset({"owner", "admin", "bookkeeper", "viewer"})
