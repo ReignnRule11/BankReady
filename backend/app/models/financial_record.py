@@ -3,6 +3,7 @@ from datetime import date, datetime
 
 from sqlalchemy import (
     CheckConstraint,
+    BigInteger,
     Date,
     DateTime,
     ForeignKey,
@@ -27,7 +28,7 @@ class FinancialRecord(Base):
         Uuid, ForeignKey("businesses.id", ondelete="CASCADE"), nullable=False, index=True
     )
     record_type: Mapped[str] = mapped_column(String(20), nullable=False)
-    amount_minor: Mapped[int] = mapped_column(nullable=False)
+    amount_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
     currency_code: Mapped[str] = mapped_column(String(3), nullable=False)
     occurred_on: Mapped[date] = mapped_column(Date, nullable=False)
     customer_reference: Mapped[str | None] = mapped_column(String(120))
