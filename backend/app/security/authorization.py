@@ -6,7 +6,6 @@ from sqlalchemy.orm import Session
 
 from app.models import BusinessMembership
 
-
 BUSINESS_ROLES = frozenset({"owner", "admin", "bookkeeper", "viewer"})
 
 
