@@ -59,3 +59,17 @@ Contributions should be scoped to an issue or agreed milestone. Do not commit re
 ## Disclaimer
 
 BankReady is a planning and record-organisation tool. It must not represent itself as a bank, lender, credit bureau, regulated financial adviser, accounting firm or government agency. Financial calculations and readiness outputs must be explainable and traceable to their source records.
+
+## Engineering foundation
+
+The first implementation slice adds a minimal FastAPI service and an automated backend quality workflow.
+
+- API source: `backend/app/`
+- API tests: `backend/tests/`
+- Local API instructions: [backend/README.md](backend/README.md)
+- CI workflow: [BankReady CI](.github/workflows/ci.yml)
+- Contributor workflow: [Development guide](docs/DEVELOPMENT.md)
+
+The initial API exposes `GET /healthz` only. It does not yet implement authentication, persistence, financial records, document storage, or AI features. The health endpoint confirms process responsiveness only; it does not indicate database readiness.
+
+Run the backend locally using the instructions in [backend/README.md](backend/README.md).
