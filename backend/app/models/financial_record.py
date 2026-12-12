@@ -41,12 +41,16 @@ class FinancialRecord(Base):
     repayments: Mapped[list["CreditRepayment"]] = relationship(
         back_populates="credit_record",
         cascade="all, delete-orphan",
-        primaryjoin="and_(FinancialRecord.id == CreditRepayment.credit_record_id, "
-        "FinancialRecord.business_id == CreditRepayment.business_id)",
     )
 
     __table_args__ = (
-        UniqueConstraint("business_id", "id", name="uq_financial_records_business_id_id"),
+        UniqueConstraint(
+            "business_id",
+            "id",
+            "record_type",
+            "currency_code",
+            name="uq_financial_records_repayment_reference",
+        ),
         CheckConstraint(
             "record_type IN ('cash_sale', 'credit_sale', 'expense')",
             name="financial_record_type_allowed",
@@ -64,7 +68,10 @@ class CreditRepayment(Base):
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     business_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
     credit_record_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
-    amount_minor: Mapped[int] = mapped_column(nullable=False)
+    credit_record_type: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="credit_sale", server_default="credit_sale"
+    )
+    amount_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
     currency_code: Mapped[str] = mapped_column(String(3), nullable=False)
     received_on: Mapped[date] = mapped_column(Date, nullable=False)
     note: Mapped[str | None] = mapped_column(String(500))
@@ -72,19 +79,26 @@ class CreditRepayment(Base):
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
-    credit_record: Mapped[FinancialRecord] = relationship(
-        back_populates="repayments",
-        primaryjoin="and_(CreditRepayment.credit_record_id == FinancialRecord.id, "
-        "CreditRepayment.business_id == FinancialRecord.business_id)",
-    )
+    credit_record: Mapped[FinancialRecord] = relationship(back_populates="repayments")
 
     __table_args__ = (
         ForeignKeyConstraint(
-            ["business_id", "credit_record_id"],
-            ["financial_records.business_id", "financial_records.id"],
-            name="fk_credit_repayments_business_credit_record",
+            ["business_id", "credit_record_id", "credit_record_type", "currency_code"],
+            [
+                "financial_records.business_id",
+                "financial_records.id",
+                "financial_records.record_type",
+                "financial_records.currency_code",
+            ],
+            name="fk_credit_repayments_credit_sale_same_currency",
             ondelete="CASCADE",
         ),
+        CheckConstraint(
+            "credit_record_type = 'credit_sale'",
+            name="credit_repayment_source_must_be_credit_sale",
+        ),
         CheckConstraint("amount_minor > 0", name="credit_repayment_amount_positive"),
-        CheckConstraint("length(currency_code) = 3", name="credit_repayment_currency_code_length"),
+        CheckConstraint(
+            "length(currency_code) = 3", name="credit_repayment_currency_code_length"
+        ),
     )
