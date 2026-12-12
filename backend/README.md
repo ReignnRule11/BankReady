@@ -35,7 +35,9 @@ alembic downgrade -1
 alembic revision --autogenerate -m "describe schema change"
 ```
 
-The initial schema contains businesses and business memberships. Membership roles are constrained to owner, admin, bookkeeper, and viewer. These tables establish the data model only: authenticated identity verification, tenant-scoped authorization, row-level security, and business CRUD endpoints are not implemented yet.
+The schema contains businesses, memberships, financial records, and linked credit repayments. Money is stored as integer minor units with a currency code. Financial record types are cash sale, credit sale, and expense; a repayment links to its originating credit sale and is not a second sale. The composite business/credit-record foreign key prevents a repayment from linking across businesses.
+
+These tables establish the data model only: authenticated identity verification, tenant-scoped API authorization, PostgreSQL row-level security, overpayment enforcement, and business CRUD endpoints are not implemented yet. SQLite tests do not replace PostgreSQL integration tests.
 
 ## Tests and quality checks
 
