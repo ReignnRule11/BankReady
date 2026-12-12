@@ -1,4 +1,4 @@
-""""Add financial records and linked credit repayments.
+"""Add financial records and linked credit repayments.
 
 Revision ID: 0002_financial_records
 Revises: 0001_initial
