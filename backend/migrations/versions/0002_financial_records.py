@@ -46,9 +46,7 @@ def upgrade() -> None:
             ondelete="CASCADE",
         ),
         sa.PrimaryKeyConstraint("id", name="pk_financial_records"),
-        sa.UniqueConstraint(
-            "business_id", "id", name="uq_financial_records_business_id_id"
-        ),
+        sa.UniqueConstraint("business_id", "id", name="uq_financial_records_business_id_id"),
     )
     op.create_index("ix_financial_records_business_id", "financial_records", ["business_id"])
 
