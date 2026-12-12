@@ -116,6 +116,7 @@ def test_repayment_cannot_link_to_another_business_record(session: Session) -> N
 
 def test_repayment_cannot_link_to_cash_sale_or_expense(session: Session) -> None:
     business = make_business(session)
+    session.commit()
     for record_type in ("cash_sale", "expense"):
         source = make_record(session, business, record_type=record_type)
         session.add(
