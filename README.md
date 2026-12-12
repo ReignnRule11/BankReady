@@ -39,18 +39,17 @@ BankReady is intended to help owners organise evidence and understand what needs
 
 ## Repository status
 
-The repository currently contains the project definition and engineering foundation documents. Application functionality has **not** yet been implemented. The proposed stack is Next.js/TypeScript, FastAPI/Python and PostgreSQL; these choices remain subject to team review and cost/security validation.
+The repository now contains a FastAPI health-check service, SQLAlchemy business and membership models, financial-record and credit-repayment models with Alembic migrations, CI checks, and tested business-membership authorization primitives. These are foundational backend slices, not a complete usable application. No identity provider is configured, the authorization helper is not yet wired to API routes, and no private business-data endpoint is exposed. The proposed Next.js/TypeScript client and PostgreSQL deployment remain subject to team review and cost/security validation.
 
 ## Delivery sequence
 
 1. SME discovery and validation.
-2. Development environment and CI checks.
-3. Authentication, business isolation and audit trail.
-4. Transaction capture and receivables.
-5. Deterministic financial summaries.
-6. Private documents and readiness checklist.
-7. AI-assisted extraction with human confirmation.
-8. Pilot validation and demo readiness.
+2. Development environment, CI, database schema and migrations.
+3. Verified identity integration, business membership enforcement and audit trail.
+4. Transaction capture, receivables and deterministic financial summaries.
+5. Private documents and readiness checklist.
+6. AI-assisted extraction with human confirmation.
+7. Pilot validation and demo readiness.
 
 ## Contributing
 
@@ -62,14 +61,12 @@ BankReady is a planning and record-organisation tool. It must not represent itse
 
 ## Engineering foundation
 
-The first implementation slice adds a minimal FastAPI service and an automated backend quality workflow.
-
 - API source: `backend/app/`
 - API tests: `backend/tests/`
 - Local API instructions: [backend/README.md](backend/README.md)
 - CI workflow: [BankReady CI](.github/workflows/ci.yml)
 - Contributor workflow: [Development guide](docs/DEVELOPMENT.md)
 
-The initial API exposes `GET /healthz` only. It does not yet implement authentication, persistence, financial records, document storage, or AI features. The health endpoint confirms process responsiveness only; it does not indicate database readiness.
+The API currently exposes `GET /healthz` only. The business authorization helper requires a verified identity subject supplied by future server-side authentication middleware; it is not a substitute for authentication and is not yet connected to an API route. The health endpoint confirms process responsiveness only; it does not indicate database readiness.
 
 Run the backend locally using the instructions in [backend/README.md](backend/README.md).
