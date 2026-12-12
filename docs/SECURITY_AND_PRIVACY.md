@@ -23,6 +23,8 @@ Collect only data needed for a defined feature. Avoid identity data unless a val
 - Add row-level security where supported and tested.
 - Test two businesses with guessed or manipulated object IDs.
 
+The backend now includes a tested `require_business_access` guard. It scopes membership lookup to the requested business and trusted identity subject, returns 404 for a non-member, and supports explicit role allowlists with 403 for insufficient privileges. It is not yet connected to routes because no verified identity provider integration exists. The subject must never be taken directly from client-controlled input.
+
 ### Account compromise
 - Use a maintained identity provider.
 - Use secure, HttpOnly, SameSite cookies where cookie sessions apply.
@@ -65,10 +67,11 @@ Collect only data needed for a defined feature. Avoid identity data unless a val
 
 Initial roles, subject to product validation:
 - Owner: manage business profile, members, records, documents, exports.
-- Bookkeeper: manage records and documents within granted scope; cannot transfer ownership.
+- Admin: manage day-to-day business settings, members and records, but cannot transfer ownership.
+- Bookkeeper: manage records and documents within granted scope; cannot manage membership or transfer ownership.
 - Viewer: read permitted summaries and documents; cannot alter records.
 
-A user may belong to multiple businesses. Role checks are evaluated for the selected business on every request. No tenant role grants platform-wide access.
+A user may belong to multiple businesses. Role checks are evaluated for the selected business on every request. No tenant role grants platform-wide access. The current authorization primitive accepts an explicit allowed-role set from the calling operation; final permission matrices must be validated with the product team before route integration.
 
 ## 4. Audit events
 
