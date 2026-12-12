@@ -37,7 +37,13 @@ alembic revision --autogenerate -m "describe schema change"
 
 The schema contains businesses, memberships, financial records, and linked credit repayments. Money is stored as integer minor units with a currency code. Financial record types are cash sale, credit sale, and expense; a repayment links to its originating credit sale and is not a second sale. The composite business/credit-record foreign key prevents a repayment from linking across businesses.
 
-These tables establish the data model only: authenticated identity verification, tenant-scoped API authorization, PostgreSQL row-level security, overpayment enforcement, and business CRUD endpoints are not implemented yet. SQLite tests do not replace PostgreSQL integration tests.
+## Business authorization boundary
+
+`app.security.authorization.require_business_access` checks that a verified identity subject has membership in the requested business and optionally enforces an allowed-role set. A non-member receives 404 to avoid disclosing another business; a member with an insufficient role receives 403.
+
+**Critical integration rule:** the `authenticated_user_subject` argument must come from a verified server-side identity/session integration. Never populate it from a request body, query parameter, or untrusted header. No identity provider or authentication middleware has been configured yet, and the helper is not currently wired to API routes. Therefore the API still exposes only the health endpoint; no private business data endpoint is available.
+
+PostgreSQL row-level security, production identity verification, audit-event persistence, overpayment enforcement, and business CRUD endpoints remain outstanding. SQLite tests do not replace PostgreSQL integration tests.
 
 ## Tests and quality checks
 
