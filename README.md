@@ -8,7 +8,7 @@ Built by **AFRINOVA AI** for the African Technology Forum (ATF) AI Challenge Coh
 
 ## Challenge
 
-Nigerian small businesses can struggle to demonstrate that they are ready for loans, grants, investment and commercial opportunities because essential records and documents are incomplete, scattered or difficult to prepare. Daily sales, expenses, customer debts and repayments may be kept in notebooks or memory, while registration, tax, financial statements, projections and business plans may be missing.
+Nigerian small businesses can struggle to demonstrate readiness for loans, grants, investment and commercial opportunities because essential records and documents are incomplete, scattered or difficult to prepare. Daily sales, expenses, customer debts and repayments may be kept in notebooks or memory, while registration, tax, financial statements, projections and business plans may be missing.
 
 BankReady is intended to help owners organise evidence and understand what needs attention. It does **not** guarantee funding, certify compliance, or replace qualified accountants, lawyers, tax professionals or lenders.
 
@@ -30,26 +30,27 @@ BankReady is intended to help owners organise evidence and understand what needs
 - **Accessible by default:** mobile-first, low-bandwidth-conscious and usable on common Android devices.
 - **Transparent limitations:** readiness guidance is not a credit decision, legal opinion, tax filing or funding guarantee.
 
-## Proposed technology direction
+## Project documentation
 
-The initial architecture is expected to use a TypeScript/Next.js web application, a Python/FastAPI service and PostgreSQL. Final implementation choices will be documented and validated before feature work. External AI, identity, storage and payment services must be optional integrations with safe failure paths.
+- [Product requirements and user journeys](docs/PRODUCT_REQUIREMENTS.md)
+- [Proposed system architecture](docs/ARCHITECTURE.md)
+- [Security, privacy and threat model](docs/SECURITY_AND_PRIVACY.md)
+- [Delivery roadmap and acceptance gates](docs/DELIVERY_ROADMAP.md)
 
 ## Repository status
 
-This repository has just been created. No application functionality is claimed as implemented yet. The first engineering milestone is to agree the requirements, threat model, data model and test strategy before building the vertical slice.
+The repository currently contains the project definition and engineering foundation documents. Application functionality has **not** yet been implemented. The proposed stack is Next.js/TypeScript, FastAPI/Python and PostgreSQL; these choices remain subject to team review and cost/security validation.
 
-## Planned delivery sequence
+## Delivery sequence
 
-- [ ] Product requirements and user journeys
-- [ ] Architecture, data classification and threat model
-- [ ] SME discovery and validation plan
-- [ ] Development environment and CI checks
-- [ ] Authentication, organisation isolation and audit trail
-- [ ] Transaction capture and debt tracking
-- [ ] Financial summaries with deterministic calculations
-- [ ] Document vault and readiness checklist
-- [ ] AI-assisted extraction with human confirmation
-- [ ] Reports, pilot validation and demo readiness
+1. SME discovery and validation.
+2. Development environment and CI checks.
+3. Authentication, business isolation and audit trail.
+4. Transaction capture and receivables.
+5. Deterministic financial summaries.
+6. Private documents and readiness checklist.
+7. AI-assisted extraction with human confirmation.
+8. Pilot validation and demo readiness.
 
 ## Contributing
 
