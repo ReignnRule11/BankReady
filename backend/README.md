@@ -1,14 +1,11 @@
 # BankReady API
 
 ## Requirements
-
 - Python 3.12
 - pip
 - PostgreSQL for deployed environments; SQLite is supported for local development and tests.
 
 ## Local development
-
-From the repository root:
 
 ```bash
 cd backend
@@ -20,12 +17,18 @@ alembic upgrade head
 uvicorn app.main:app --reload
 ```
 
-The API is available at `http://127.0.0.1:8000`.
+The API is available at http://127.0.0.1:8000.
+- Health: GET /healthz
+- Verified identity: GET /auth/me (requires Clerk session token)
+- OpenAPI: /docs
 
-- Health: `GET /healthz`
-- OpenAPI: `/docs`
+## Configuration
+Set DATABASE_URL to a PostgreSQL SQLAlchemy URL in deployed environments. Configure Clerk server-side using:
+- CLERK_JWT_KEY: PEM public signing key from Clerk (not the secret API key).
+- CLERK_ISSUER: exact issuer for the Clerk instance.
+- CLERK_AUTHORIZED_PARTIES: comma-separated trusted frontend origins.
 
-SQLite is used when `DATABASE_URL` is not set. For PostgreSQL, set a SQLAlchemy URL using the psycopg 3 driver, for example `postgresql+psycopg://user:password@host:5432/bankready`. Keep credentials in environment variables or the deployment secret manager; never commit them.
+Never commit credentials. Never expose CLERK_SECRET_KEY or database credentials to the frontend.
 
 ## Database migrations
 
@@ -35,9 +38,9 @@ alembic downgrade -1
 alembic revision --autogenerate -m "describe schema change"
 ```
 
-The schema contains businesses, memberships, financial records, and linked credit repayments. Money is stored as integer minor units with a currency code. Financial record types are cash sale, credit sale, and expense; a repayment links to its originating credit sale and is not a second sale. The composite business/credit-record foreign key prevents a repayment from linking across businesses.
+Money is stored as integer minor units with a currency code. Repayments link to originating credit sales and are not counted as second sales.
 
-These tables establish the data model only: authenticated identity verification, tenant-scoped API authorization, PostgreSQL row-level security, overpayment enforcement, and business CRUD endpoints are not implemented yet. SQLite tests do not replace PostgreSQL integration tests.
+Verified identity is not business authorization. Private routes must check the verified Clerk subject against current BankReady BusinessMembership records. PostgreSQL RLS and production-engine tenant-isolation tests remain release gates.
 
 ## Tests and quality checks
 
@@ -46,5 +49,3 @@ pytest
 ruff check .
 ruff format --check .
 ```
-
-The health endpoint confirms that the API process responds. It does not assert that a database or external dependency is ready.
