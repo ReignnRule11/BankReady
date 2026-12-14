@@ -7,7 +7,7 @@ import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt import PyJWKClient
-from jwt.exceptions import PyJWKClientError, PyJWTError
+from jwt.exceptions import PyJWKClientConnectionError, PyJWKClientError, PyJWTError
 
 from app.config import get_supabase_audience, get_supabase_issuer, get_supabase_jwks_url
 
@@ -50,6 +50,11 @@ def verify_supabase_access_token(
             issuer=expected_issuer,
             options={"require": ["exp", "iat", "iss", "sub", "aud"]},
         )
+    except PyJWKClientConnectionError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Identity verification service temporarily unavailable",
+        ) from exc
     except (PyJWTError, PyJWKClientError) as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
