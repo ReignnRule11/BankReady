@@ -23,8 +23,22 @@ Collect only data needed for a defined feature. Avoid identity data unless a val
 - Add row-level security where supported and tested.
 - Test two businesses with guessed or manipulated object IDs.
 
+The backend has a tested `require_business_access` guard. It scopes membership lookup to the requested business and trusted identity subject, returns 404 for a non-member, and supports explicit role allowlists with 403 for insufficient privileges. The guard is not yet connected to business-data routes.
+
+### Authentication and token verification
+- Supabase Auth is the selected identity provider for the initial implementation.
+- FastAPI verifies access-token signatures against the project's asymmetric JWKS and validates issuer, audience, expiry, issued-at time and subject.
+- Only ES256 and RS256 are accepted; HS256/shared-secret tokens are rejected.
+- JWKS retrieval failures fail closed; temporary key-service connectivity failures return 503 rather than granting access.
+- Never use editable user metadata or a client-supplied subject for authorization.
+- Keep refresh tokens out of API requests and logs; only send access tokens as bearer credentials.
+- Configure secrets only in the deployment secret manager. Never expose a Supabase secret/service-role key in a public client.
+- Authentication routes must be rate-limited at the edge/deployment layer before pilot launch.
+- Provide session revocation, account recovery and appropriate MFA before handling high-risk business documents.
+
+The `GET /auth/me` endpoint is a minimal protected identity-verification slice. It does not expose business or financial data. The BankReady Supabase project URL remains an environment configuration prerequisite; no existing project belonging to another application may be reused.
+
 ### Account compromise
-- Use a maintained identity provider.
 - Use secure, HttpOnly, SameSite cookies where cookie sessions apply.
 - Protect state-changing requests against CSRF where applicable.
 - Rate-limit sign-in, recovery, and sensitive operations.
@@ -65,10 +79,11 @@ Collect only data needed for a defined feature. Avoid identity data unless a val
 
 Initial roles, subject to product validation:
 - Owner: manage business profile, members, records, documents, exports.
-- Bookkeeper: manage records and documents within granted scope; cannot transfer ownership.
+- Admin: manage day-to-day business settings, members and records, but cannot transfer ownership.
+- Bookkeeper: manage records and documents within granted scope; cannot manage membership or transfer ownership.
 - Viewer: read permitted summaries and documents; cannot alter records.
 
-A user may belong to multiple businesses. Role checks are evaluated for the selected business on every request. No tenant role grants platform-wide access.
+A user may belong to multiple businesses. Role checks are evaluated for the selected business on every request. No tenant role grants platform-wide access. The current authorization primitive accepts an explicit allowed-role set from the calling operation; final permission matrices must be validated with the product team before route integration.
 
 ## 4. Audit events
 
@@ -92,6 +107,8 @@ Define retention periods before collecting real documents. Deletion must account
 ## 6. Release-blocking security tests
 
 - Unauthenticated requests cannot access private business data.
+- Forged, expired, wrong-issuer, wrong-audience, or wrong-signature JWTs are rejected.
+- Shared-secret JWT algorithms are rejected.
 - Business A cannot read, update, delete, export, or download Business B resources.
 - A viewer cannot perform owner/bookkeeper write actions.
 - Forged business IDs and document IDs do not bypass authorisation.
@@ -107,6 +124,8 @@ Maintain a private reporting path. For a suspected incident: restrict affected a
 
 ## 8. References
 
+- Supabase JWT verification: https://supabase.com/docs/guides/auth/jwts
+- Supabase signing keys: https://supabase.com/docs/guides/auth/signing-keys
 - OWASP Multi-Tenant Security: https://cheatsheetseries.owasp.org/cheatsheets/Multi_Tenant_Security_Cheat_Sheet.html
 - OWASP File Upload: https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html
 - OWASP Authorization: https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html

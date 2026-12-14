@@ -1,4 +1,6 @@
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
+
+from app.security.authentication import AuthenticatedUser, get_current_user
 
 
 def create_app() -> FastAPI:
@@ -16,6 +18,13 @@ def create_app() -> FastAPI:
     def health_check() -> dict[str, str]:
         """Report process health; this endpoint does not assert database readiness."""
         return {"status": "ok"}
+
+    @application.get("/auth/me", tags=["authentication"])
+    def read_current_user(
+        current_user: AuthenticatedUser = Depends(get_current_user),
+    ) -> dict[str, str | None]:
+        """Return minimal identity information from a verified access token."""
+        return {"subject": current_user.subject, "email": current_user.email}
 
     return application
 

@@ -16,17 +16,22 @@ Exit gate: evidence-backed problem definition, agreed target user, prioritised r
 - [ ] Agree stack and hosting after cost/security review.
 - [ ] Add CI for formatting, linting, type checks, unit tests, dependency/security checks.
 - [ ] Define environment variable contract and example environment file.
-- [ ] Add migrations and synthetic seed data.
-- [ ] Implement authentication and business membership.
-- [ ] Add tenant isolation tests and audit-event foundation.
+- [x] Add database models and migrations for businesses, memberships, financial records and repayments.
+- [x] Add tested business-membership authorization primitive; it accepts only a trusted identity subject.
+- [x] Select Supabase Auth and implement server-side asymmetric JWT verification (ES256/RS256), issuer/audience/expiry/subject checks, and protected identity endpoint.
+- [ ] Configure a dedicated BankReady Supabase project and validate the live signing-key configuration.
+- [ ] Wire business-role authorization into private API dependencies and routes.
+- [ ] Add PostgreSQL row-level security and integration tests for cross-tenant isolation.
+- [ ] Add append-oriented audit-event model and tests.
 - [ ] Add observability and error handling.
 
-Exit gate: CI passes; unauthorised and cross-business access tests pass.
+Exit gate: CI passes; unauthorised and cross-business access tests pass against the production database engine and authenticated API.
 
 ## Phase 2 — Ledger vertical slice
 - [ ] Create business profile.
 - [ ] Record sale and expense.
 - [ ] Record customer credit and repayments.
+- [ ] Enforce repayment currency and outstanding-balance rules transactionally.
 - [ ] Correct/void records with reason and audit history.
 - [ ] Build deterministic daily and period summaries.
 - [ ] Add CSV export.
@@ -68,16 +73,5 @@ Exit gate: reproducible demo, documented test evidence, validated user feedback,
 ## Priority policy
 
 P0 work protects correctness, privacy, and the primary user journey. Avoid premature integrations, elaborate dashboards, native mobile apps, payments, and lender APIs until discovery demonstrates they are needed.
-
-## Suggested first issues
-
-1. Record SME discovery questions and interview protocol.
-2. Add CI baseline and repository quality checks.
-3. Define database schema and migrations.
-4. Implement business membership and tenant authorisation.
-5. Implement transaction ledger and deterministic summaries.
-6. Implement receivables and repayment tracking.
-7. Add readiness checklist and evidence links.
-8. Add private document upload and access controls.
 
 Each issue needs an owner, acceptance criteria, test plan, and linked PR. Merge only after CI and review pass.

@@ -37,4 +37,4 @@ pytest
 
 ## Current implementation status
 
-The initial FastAPI service exposes only `GET /healthz`. It has no authentication, database, ledger, document storage, or AI integration yet. Those capabilities must be implemented and tested in separate milestones.
+The FastAPI service exposes `GET /healthz` and a protected `GET /auth/me` identity-verification endpoint. Supabase Auth access tokens are verified server-side using asymmetric JWKS. No business-data endpoints are exposed yet. PostgreSQL RLS, authenticated business-route dependencies, audit-event persistence and live-project configuration remain separate security gates.
