@@ -29,4 +29,4 @@ def get_supabase_jwks_url() -> str:
 
 
 def get_supabase_audience() -> str:
-    return os.getenv("SUPABASE_JWT_AUDIENCE", "authenticated").strip()
+    return os.getenv("SUPABASE_JWT_AUDIENCE", "authenticated").strip() or "authenticated"
