@@ -101,8 +101,11 @@ def test_invalid_signature_is_rejected(
     signing_keys: tuple[str, str],
 ) -> None:
     private_key, _ = signing_keys
-    other_private, other_public = signing_keys
-    del other_private
+    other_private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    other_public = other_private_key.public_key().public_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PublicFormat.SubjectPublicKeyInfo,
+    ).decode()
     with pytest.raises(HTTPException) as error:
         verify(make_token(private_key), other_public)
     assert error.value.status_code == 401
