@@ -1,6 +1,8 @@
 # BankReady
 
 [![BankReady CI](https://github.com/ReignnRule11/BankReady/actions/workflows/ci.yml/badge.svg)](https://github.com/ReignnRule11/BankReady/actions/workflows/ci.yml)
+
+
 **BankReady** is a proposed AI-assisted business management and financial-readiness platform for Nigerian micro, small and informal businesses.
 
 Built by **AFRINOVA AI** for the African Technology Forum (ATF) AI Challenge Cohort 2.
