@@ -39,7 +39,7 @@ BankReady is intended to help owners organise evidence and understand what needs
 
 ## Repository status
 
-The repository now contains a FastAPI health-check service, SQLAlchemy business and membership models, financial-record and credit-repayment models with Alembic migrations, CI checks, and tested business-membership authorization primitives. These are foundational backend slices, not a complete usable application. No identity provider is configured, the authorization helper is not yet wired to API routes, and no private business-data endpoint is exposed. The proposed Next.js/TypeScript client and PostgreSQL deployment remain subject to team review and cost/security validation.
+The repository now contains a FastAPI service, SQLAlchemy business and membership models, financial-record and credit-repayment models with Alembic migrations, CI checks, tested business-membership authorization primitives, and a protected Supabase Auth identity-verification endpoint. These are foundational backend slices, not a complete usable application. No BankReady Supabase project is configured, business authorization is not yet wired to private data routes, and no private business-data endpoint is exposed. The proposed Next.js/TypeScript client and PostgreSQL deployment remain subject to team review and cost/security validation.
 
 ## Delivery sequence
 
@@ -67,6 +67,6 @@ BankReady is a planning and record-organisation tool. It must not represent itse
 - CI workflow: [BankReady CI](.github/workflows/ci.yml)
 - Contributor workflow: [Development guide](docs/DEVELOPMENT.md)
 
-The API currently exposes `GET /healthz` only. The business authorization helper requires a verified identity subject supplied by future server-side authentication middleware; it is not a substitute for authentication and is not yet connected to an API route. The health endpoint confirms process responsiveness only; it does not indicate database readiness.
+The API exposes `GET /healthz` and protected `GET /auth/me`. Supabase Auth access tokens are verified server-side against asymmetric JWKS keys. The business authorization helper is not yet wired to private data routes. The health endpoint confirms process responsiveness only; it does not indicate database readiness.
 
 Run the backend locally using the instructions in [backend/README.md](backend/README.md).
