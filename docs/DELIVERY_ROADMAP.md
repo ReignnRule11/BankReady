@@ -18,8 +18,9 @@ Exit gate: evidence-backed problem definition, agreed target user, prioritised r
 - [ ] Define environment variable contract and example environment file.
 - [x] Add database models and migrations for businesses, memberships, financial records and repayments.
 - [x] Add tested business-membership authorization primitive; it accepts only a trusted identity subject.
-- [ ] Select and integrate a maintained identity provider; validate tokens/sessions server-side.
-- [ ] Wire authentication and business-role authorization into API dependencies and routes.
+- [x] Select Supabase Auth and implement server-side asymmetric JWT verification (ES256/RS256), issuer/audience/expiry/subject checks, and protected identity endpoint.
+- [ ] Configure a dedicated BankReady Supabase project and validate the live signing-key configuration.
+- [ ] Wire business-role authorization into private API dependencies and routes.
 - [ ] Add PostgreSQL row-level security and integration tests for cross-tenant isolation.
 - [ ] Add append-oriented audit-event model and tests.
 - [ ] Add observability and error handling.
