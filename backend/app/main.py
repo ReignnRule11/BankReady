@@ -848,11 +848,10 @@ def create_app() -> FastAPI:
         if start_date and end_date and start_date > end_date:
             raise HTTPException(status_code=422, detail="start_date must not be after end_date")
 
+        # Corrections can change the effective date, so filter dates after
+        # resolving the latest adjustment rather than filtering source rows in SQL.
         records = session.scalars(
-            select(FinancialRecord).where(
-                FinancialRecord.business_id == business_id,
-                FinancialRecord.occurred_on <= end_date if end_date else True,
-            )
+            select(FinancialRecord).where(FinancialRecord.business_id == business_id)
         ).all()
         adjustments = _latest_adjustments(
             session, business_id=business_id, record_ids=[item.id for item in records]
@@ -894,11 +893,16 @@ def create_app() -> FastAPI:
         )
         period_repayments_minor = sum(item.amount_minor for item in period_repayments)
 
-        credit_balance = sum(
-            int(_effective_values(record, adjustments.get(record.id))["amount_minor"])
+        as_of_values = [
+            _effective_values(record, adjustments.get(record.id))
             for record in records
-            if _effective_values(record, adjustments.get(record.id))["status"] != "void"
-            and _effective_values(record, adjustments.get(record.id))["record_type"] == "credit_sale"
+            if (end_date is None or _effective_values(record, adjustments.get(record.id))["occurred_on"] <= end_date)
+            and _effective_values(record, adjustments.get(record.id))["status"] != "void"
+        ]
+        credit_balance = sum(
+            int(item["amount_minor"])
+            for item in as_of_values
+            if item["record_type"] == "credit_sale"
         ) - sum(item.amount_minor for item in repayments)
 
         currencies = {record.currency_code for record in records}
