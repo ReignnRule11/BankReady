@@ -1,4 +1,5 @@
 from datetime import date
+import uuid
 
 import pytest
 from fastapi.testclient import TestClient
@@ -220,7 +221,7 @@ def test_correction_preserves_original_and_changes_effective_summary(api):
     assert summary["credit_sales_minor"] == 80000
 
     with Session(engine) as session:
-        original = session.get(FinancialRecord, created["id"])
+        original = session.get(FinancialRecord, uuid.UUID(created["id"]))
         assert original.amount_minor == 100000
         adjustments = session.scalars(select(FinancialRecordAdjustment)).all()
         assert len(adjustments) == 1
