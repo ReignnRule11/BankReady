@@ -222,9 +222,7 @@ def test_rls_isolates_tenants_and_enforces_insert_only_writes():
                 {"business_id": business_a_id},
             )
             adjustment_delete = session.execute(
-                text(
-                    "DELETE FROM financial_record_adjustments WHERE business_id = :business_id"
-                ),
+                text("DELETE FROM financial_record_adjustments WHERE business_id = :business_id"),
                 {"business_id": business_a_id},
             )
             assert updated.rowcount == 0
