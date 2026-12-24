@@ -370,14 +370,11 @@ def test_viewer_cannot_write_financial_records(api):
     assert response.status_code == 403
 
 
-
 def test_period_summary_filters_activity_and_reports_balance_as_of_end_date(api):
     client, _engine, business_id = api
     cash = client.post(
         f"/businesses/{business_id}/financial-records",
-        json=sale_payload(
-            record_type="cash_sale", amount_minor=40000, occurred_on="2026-12-23"
-        ),
+        json=sale_payload(record_type="cash_sale", amount_minor=40000, occurred_on="2026-12-23"),
         headers={"Idempotency-Key": "period-cash-sale-01"},
     )
     credit = client.post(
