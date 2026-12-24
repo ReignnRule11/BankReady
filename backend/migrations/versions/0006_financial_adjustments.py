@@ -46,14 +46,20 @@ def upgrade() -> None:
         ),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint(
-            "business_id", "financial_record_id", "revision_number",
+            "business_id",
+            "financial_record_id",
+            "revision_number",
             name="uq_financial_adjustment_revision",
         ),
         sa.UniqueConstraint(
-            "business_id", "actor_subject", "idempotency_key",
+            "business_id",
+            "actor_subject",
+            "idempotency_key",
             name="uq_financial_adjustment_idempotency",
         ),
-        sa.CheckConstraint("action IN ('correct', 'void')", name="financial_adjustment_action_allowed"),
+        sa.CheckConstraint(
+            "action IN ('correct', 'void')", name="financial_adjustment_action_allowed"
+        ),
         sa.CheckConstraint("revision_number > 0", name="financial_adjustment_revision_positive"),
         sa.CheckConstraint(
             "(action = 'void' AND replacement_record_type IS NULL "
@@ -99,12 +105,16 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.execute("DROP POLICY IF EXISTS financial_adjustments_tenant_insert ON financial_record_adjustments")
-    op.execute("DROP POLICY IF EXISTS financial_adjustments_tenant_select ON financial_record_adjustments")
+    op.execute(
+        "DROP POLICY IF EXISTS financial_adjustments_tenant_insert ON financial_record_adjustments"
+    )
+    op.execute(
+        "DROP POLICY IF EXISTS financial_adjustments_tenant_select ON financial_record_adjustments"
+    )
     op.execute("ALTER TABLE financial_record_adjustments NO FORCE ROW LEVEL SECURITY")
     op.execute("ALTER TABLE financial_record_adjustments DISABLE ROW LEVEL SECURITY")
-    op.drop_index("ix_financial_adjustments_business_record", table_name="financial_record_adjustments")
-    op.drop_table("financial_record_adjustments")
-    op.drop_constraint(
-        "uq_financial_records_business_id_id", "financial_records", type_="unique"
+    op.drop_index(
+        "ix_financial_adjustments_business_record", table_name="financial_record_adjustments"
     )
+    op.drop_table("financial_record_adjustments")
+    op.drop_constraint("uq_financial_records_business_id_id", "financial_records", type_="unique")
