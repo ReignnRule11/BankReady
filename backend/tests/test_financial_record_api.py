@@ -368,3 +368,91 @@ def test_viewer_cannot_write_financial_records(api):
             headers={"Idempotency-Key": "viewer-entry-0001"},
         )
     assert response.status_code == 403
+
+
+
+def test_period_summary_filters_activity_and_reports_balance_as_of_end_date(api):
+    client, _engine, business_id = api
+    cash = client.post(
+        f"/businesses/{business_id}/financial-records",
+        json=sale_payload(
+            record_type="cash_sale", amount_minor=40000, occurred_on="2026-12-23"
+        ),
+        headers={"Idempotency-Key": "period-cash-sale-01"},
+    )
+    credit = client.post(
+        f"/businesses/{business_id}/financial-records",
+        json=sale_payload(amount_minor=100000, occurred_on="2026-12-24"),
+        headers={"Idempotency-Key": "period-credit-sale-01"},
+    )
+    assert cash.status_code == credit.status_code == 201
+    repayment = client.post(
+        f"/businesses/{business_id}/credit-sales/{credit.json()['id']}/repayments",
+        json={"amount_minor": 20000, "received_on": "2026-12-25"},
+        headers={"Idempotency-Key": "period-repayment-01"},
+    )
+    assert repayment.status_code == 201
+
+    day_one = client.get(
+        f"/businesses/{business_id}/financial-summary/period",
+        params={"start_date": "2026-12-24", "end_date": "2026-12-24"},
+    )
+    assert day_one.status_code == 200
+    assert day_one.json()["cash_sales_minor"] == 0
+    assert day_one.json()["credit_sales_minor"] == 100000
+    assert day_one.json()["repayments_received_minor"] == 0
+    assert day_one.json()["outstanding_customer_credit_minor"] == 100000
+
+    day_two = client.get(
+        f"/businesses/{business_id}/financial-summary/period",
+        params={"start_date": "2026-12-25", "end_date": "2026-12-25"},
+    )
+    assert day_two.status_code == 200
+    assert day_two.json()["sales_total_minor"] == 0
+    assert day_two.json()["repayments_received_minor"] == 20000
+    assert day_two.json()["outstanding_customer_credit_minor"] == 80000
+
+
+def test_period_summary_rejects_reversed_dates(api):
+    client, _engine, business_id = api
+    response = client.get(
+        f"/businesses/{business_id}/financial-summary/period",
+        params={"start_date": "2026-12-26", "end_date": "2026-12-24"},
+    )
+    assert response.status_code == 422
+
+
+def test_csv_export_filters_activity_and_neutralises_formula_cells(api):
+    client, _engine, business_id = api
+    created = client.post(
+        f"/businesses/{business_id}/financial-records",
+        json=sale_payload(
+            record_type="cash_sale",
+            amount_minor=45000,
+            occurred_on="2026-12-24",
+            customer_reference="=HYPERLINK(\\"https://bad.example\\",\\"open\\")",
+            note="@SUM(1+1)",
+        ),
+        headers={"Idempotency-Key": "csv-injection-record-01"},
+    )
+    assert created.status_code == 201
+    response = client.get(
+        f"/businesses/{business_id}/financial-records/export.csv",
+        params={"start_date": "2026-12-24", "end_date": "2026-12-24"},
+    )
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/csv")
+    assert response.headers["cache-control"] == "private, no-store"
+    body = response.content.decode("utf-8-sig")
+    assert "'=HYPERLINK" in body
+    assert "'@SUM(1+1)" in body
+    assert "45000" in body
+
+
+def test_csv_export_rejects_reversed_dates(api):
+    client, _engine, business_id = api
+    response = client.get(
+        f"/businesses/{business_id}/financial-records/export.csv",
+        params={"start_date": "2026-12-26", "end_date": "2026-12-24"},
+    )
+    assert response.status_code == 422
