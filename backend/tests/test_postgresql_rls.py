@@ -197,6 +197,71 @@ def test_rls_isolates_tenants_and_enforces_insert_only_writes():
             assert updated.rowcount == 0
             assert deleted.rowcount == 0
 
+        # A newly authenticated subject can bootstrap only a business it created,
+        # and can attach itself only as that business's first owner.
+        new_business_id = uuid.uuid4()
+        with Session(app_engine) as session, session.begin():
+            session.execute(
+                text("SELECT set_config('app.user_subject', :subject, true)"),
+                {"subject": "clerk_new_owner"},
+            )
+            session.execute(
+                text(
+                    "INSERT INTO businesses (id, name, currency, created_by) "
+                    "VALUES (:id, 'New Owner Shop', 'NGN', :subject)"
+                ),
+                {"id": new_business_id, "subject": "clerk_new_owner"},
+            )
+            session.execute(
+                text(
+                    "INSERT INTO business_memberships "
+                    "(id, business_id, user_subject, role) "
+                    "VALUES (:id, :business_id, :subject, 'owner')"
+                ),
+                {
+                    "id": uuid.uuid4(),
+                    "business_id": new_business_id,
+                    "subject": "clerk_new_owner",
+                },
+            )
+            session.execute(
+                text(
+                    """
+                    INSERT INTO audit_events
+                    (id, business_id, actor_subject, action, target_type, target_id)
+                    VALUES (:id, :business_id, :subject, 'business.created',
+                            'business', :target_id)
+                    """
+                ),
+                {
+                    "id": uuid.uuid4(),
+                    "business_id": new_business_id,
+                    "subject": "clerk_new_owner",
+                    "target_id": str(new_business_id),
+                },
+            )
+            assert session.execute(text("SELECT id FROM businesses")).scalars().all() == [
+                new_business_id
+            ]
+            assert session.execute(
+                text("SELECT role FROM business_memberships")
+            ).scalars().all() == ["owner"]
+
+            # Knowing another tenant's UUID does not permit self-enrolment.
+            with pytest.raises(DBAPIError), session.begin_nested():
+                session.execute(
+                    text(
+                        "INSERT INTO business_memberships "
+                        "(id, business_id, user_subject, role) "
+                        "VALUES (:id, :business_id, :subject, 'owner')"
+                    ),
+                    {
+                        "id": uuid.uuid4(),
+                        "business_id": business_b_id,
+                        "subject": "clerk_new_owner",
+                    },
+                )
+
         with Session(app_engine) as session, session.begin():
             assert session.execute(text("SELECT id FROM businesses")).scalars().all() == []
             assert session.execute(text("SELECT id FROM financial_records")).scalars().all() == []
@@ -204,8 +269,8 @@ def test_rls_isolates_tenants_and_enforces_insert_only_writes():
     finally:
         with admin_engine.begin() as connection:
             connection.execute(
-                text("DELETE FROM businesses WHERE id IN (:a, :b)"),
-                {"a": business_a_id, "b": business_b_id},
+                text("DELETE FROM businesses WHERE id IN (:a, :b, :c)"),
+                {"a": business_a_id, "b": business_b_id, "c": new_business_id},
             )
         app_engine.dispose()
         admin_engine.dispose()
