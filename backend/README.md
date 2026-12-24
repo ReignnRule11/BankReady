@@ -35,6 +35,8 @@ All routes are scoped to a business UUID and require current membership.
 
 | Method | Route | Access |
 |---|---|---|
+| POST | `/businesses` | Authenticated user; creator becomes owner atomically |
+| GET | `/businesses` | Authenticated user; own memberships only |
 | GET | `/businesses/{business_id}/access` | Any member |
 | POST | `/businesses/{business_id}/financial-records` | owner, admin, bookkeeper |
 | GET | `/businesses/{business_id}/financial-records` | Any member |
@@ -49,8 +51,8 @@ Successful financial writes and their audit metadata are committed in the same d
 
 ## Important current limitations
 
-- The API supports creation and read/list/summary operations. Correction, void, delete, business provisioning, membership administration, exports and document storage are not implemented by this milestone.
-- RLS write policies permit INSERT only for financial records, repayments and audit events. UPDATE and DELETE remain denied.
+- The API supports business creation and owner provisioning, business listing, financial record creation, read/list/summary operations. Correction, void, delete, membership invitations/administration, exports and document storage are not implemented by this milestone.
+- RLS permits business insertion only when `created_by` matches the verified transaction subject; the first membership must be that same subject with the `owner` role. Membership INSERT does not permit self-enrolment in an existing business. Financial records, repayments and audit events have tenant-scoped INSERT policies. UPDATE and DELETE remain denied.
 - The opt-in PostgreSQL RLS integration suite must be run against a migrated disposable PostgreSQL database with a non-BYPASSRLS application role and a separate privileged test seeding role. SQLite tests do not prove PostgreSQL RLS.
 - Configure production Clerk and Neon credentials, database grants, backups and restore testing before handling real SME data.
 
