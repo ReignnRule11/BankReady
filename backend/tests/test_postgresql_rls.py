@@ -160,6 +160,25 @@ def test_rls_isolates_tenants_and_enforces_insert_only_writes():
                     "target_id": str(new_record_id),
                 },
             )
+            session.execute(
+                text(
+                    """
+                    INSERT INTO financial_record_adjustments
+                    (id, business_id, financial_record_id, revision_number, action,
+                     reason, actor_subject, idempotency_key, request_fingerprint)
+                    VALUES
+                    (:id, :business_id, :record_id, 1, 'void',
+                     'Duplicate source entry', :actor, 'tenant-a-adjust-001', :fingerprint)
+                    """
+                ),
+                {
+                    "id": uuid.uuid4(),
+                    "business_id": business_a_id,
+                    "record_id": new_record_id,
+                    "actor": "clerk_user_a",
+                    "fingerprint": "d" * 64,
+                },
+            )
 
             with pytest.raises(DBAPIError), session.begin_nested():
                 session.execute(
@@ -195,8 +214,21 @@ def test_rls_isolates_tenants_and_enforces_insert_only_writes():
                 text("DELETE FROM financial_records WHERE business_id = :business_id"),
                 {"business_id": business_a_id},
             )
+            adjustment_update = session.execute(
+                text(
+                    "UPDATE financial_record_adjustments SET reason = 'tampered' "
+                    "WHERE business_id = :business_id"
+                ),
+                {"business_id": business_a_id},
+            )
+            adjustment_delete = session.execute(
+                text("DELETE FROM financial_record_adjustments WHERE business_id = :business_id"),
+                {"business_id": business_a_id},
+            )
             assert updated.rowcount == 0
             assert deleted.rowcount == 0
+            assert adjustment_update.rowcount == 0
+            assert adjustment_delete.rowcount == 0
 
         # A newly authenticated subject can bootstrap only a business it created,
         # and can attach itself only as that business's first owner.

@@ -47,6 +47,7 @@ class FinancialRecord(Base):
     )
 
     __table_args__ = (
+        UniqueConstraint("business_id", "id", name="uq_financial_records_business_id_id"),
         UniqueConstraint(
             "business_id",
             "id",

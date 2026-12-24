@@ -30,7 +30,7 @@ Exit gate: CI passes; unauthorised and cross-business access tests pass on Postg
 - [x] Record customer credit repayments with outstanding-balance validation.
 - [x] Build deterministic lifetime financial summary endpoint.
 - [x] Add idempotent financial writes and atomic audit metadata.
-- [ ] Correct/void records with reason and append-only adjustment history.
+- [x] Correct/void records with reason and append-only adjustment history.
 - [ ] Add date-bounded summaries and CSV export.
 - [ ] Verify calculations against hand-worked fixtures and a PostgreSQL test database.
 - [ ] Manually verify the API-backed workflow on Android.
