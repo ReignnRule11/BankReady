@@ -125,9 +125,7 @@ def downgrade() -> None:
     op.drop_index("ix_audit_events_business_created", table_name="audit_events")
     op.drop_table("audit_events")
 
-    op.drop_constraint(
-        "uq_credit_repayment_idempotency", "credit_repayments", type_="unique"
-    )
+    op.drop_constraint("uq_credit_repayment_idempotency", "credit_repayments", type_="unique")
     op.drop_column("credit_repayments", "request_fingerprint")
     op.drop_column("credit_repayments", "idempotency_key")
     op.drop_column("credit_repayments", "created_by")
