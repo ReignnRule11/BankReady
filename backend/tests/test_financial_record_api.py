@@ -443,7 +443,7 @@ def test_csv_export_filters_activity_and_neutralises_formula_cells(api):
     assert response.content.startswith(b"\xef\xbb\xbf")
     body = response.content.decode("utf-8-sig")
     assert "'=HYPERLINK" in body
-    assert "'=SUM(1+1)" in body
+    assert "' \t=SUM(1+1)" in body
     assert "45000" in body
 
 
