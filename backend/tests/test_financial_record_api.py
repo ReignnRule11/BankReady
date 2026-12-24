@@ -7,7 +7,14 @@ from sqlalchemy.pool import StaticPool
 
 from app.db import get_session
 from app.main import create_app
-from app.models import AuditEvent, Base, Business, BusinessMembership, CreditRepayment, FinancialRecord
+from app.models import (
+    AuditEvent,
+    Base,
+    Business,
+    BusinessMembership,
+    CreditRepayment,
+    FinancialRecord,
+)
 from app.security.authentication import AuthenticatedUser, get_current_user
 
 
@@ -107,9 +114,7 @@ def test_idempotency_key_cannot_be_reused_for_different_payload(api):
     url = f"/businesses/{business_id}/financial-records"
     headers = {"Idempotency-Key": "sales-entry-0002"}
     assert client.post(url, json=sale_payload(), headers=headers).status_code == 201
-    response = client.post(
-        url, json=sale_payload(amount_minor=120000), headers=headers
-    )
+    response = client.post(url, json=sale_payload(amount_minor=120000), headers=headers)
     assert response.status_code == 409
 
 
