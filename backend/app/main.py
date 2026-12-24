@@ -60,9 +60,7 @@ def _record_response(record: FinancialRecord, *, replayed: bool = False) -> dict
     }
 
 
-def _repayment_response(
-    repayment: CreditRepayment, *, replayed: bool = False
-) -> dict[str, object]:
+def _repayment_response(repayment: CreditRepayment, *, replayed: bool = False) -> dict[str, object]:
     return {
         "id": str(repayment.id),
         "business_id": str(repayment.business_id),
@@ -146,7 +144,9 @@ def create_app() -> FastAPI:
         request: Request,
         current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
         session: Annotated[Session, Depends(get_session)],
-        idempotency_key: Annotated[str, Header(alias="Idempotency-Key", min_length=8, max_length=100)],
+        idempotency_key: Annotated[
+            str, Header(alias="Idempotency-Key", min_length=8, max_length=100)
+        ],
     ) -> dict[str, object]:
         """Create one financial event with an atomic audit event and retry protection."""
         require_business_access(
@@ -215,9 +215,7 @@ def create_app() -> FastAPI:
             raise
         return _record_response(record)
 
-    @application.get(
-        "/businesses/{business_id}/financial-records", tags=["financial records"]
-    )
+    @application.get("/businesses/{business_id}/financial-records", tags=["financial records"])
     def list_financial_records(
         business_id: uuid.UUID,
         current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
@@ -268,7 +266,10 @@ def create_app() -> FastAPI:
             )
         )
         if existing is not None:
-            if existing.credit_record_id != credit_record_id or existing.request_fingerprint != fingerprint:
+            if (
+                existing.credit_record_id != credit_record_id
+                or existing.request_fingerprint != fingerprint
+            ):
                 raise HTTPException(
                     status_code=409, detail="Idempotency key was already used for another request"
                 )
@@ -295,7 +296,10 @@ def create_app() -> FastAPI:
         if payload.amount_minor > outstanding_minor:
             raise HTTPException(
                 status_code=422,
-                detail={"message": "Repayment exceeds outstanding balance", "outstanding_minor": outstanding_minor},
+                detail={
+                    "message": "Repayment exceeds outstanding balance",
+                    "outstanding_minor": outstanding_minor,
+                },
             )
 
         repayment = CreditRepayment(
@@ -333,9 +337,7 @@ def create_app() -> FastAPI:
             raise
         return _repayment_response(repayment)
 
-    @application.get(
-        "/businesses/{business_id}/financial-summary", tags=["financial records"]
-    )
+    @application.get("/businesses/{business_id}/financial-summary", tags=["financial records"])
     def read_financial_summary(
         business_id: uuid.UUID,
         current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
