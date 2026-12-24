@@ -48,10 +48,12 @@ def verify_clerk_token(token: str) -> AuthenticatedUser:
         raise HTTPException(status_code=401, detail="Untrusted token origin")
 
     session_id = claims.get("sid")
-    return AuthenticatedUser(subject=subject, session_id=session_id if isinstance(session_id, str) else None)
+    return AuthenticatedUser(
+        subject=subject, session_id=session_id if isinstance(session_id, str) else None
+    )
 
 
-def authorizedized_party_is_invalid(authorized_party: object) -> bool:
+def authorized_party_is_invalid(authorized_party: object) -> bool:
     """Reject azp claims unless they match an explicitly configured origin."""
     if authorized_party is None:
         return False
