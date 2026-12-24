@@ -428,7 +428,7 @@ def test_csv_export_filters_activity_and_neutralises_formula_cells(api):
             amount_minor=45000,
             occurred_on="2026-12-24",
             customer_reference='=HYPERLINK("https://bad.example","open")',
-            note="@SUM(1+1)",
+            note=" \t=SUM(1+1)",
         ),
         headers={"Idempotency-Key": "csv-injection-record-01"},
     )
@@ -440,9 +440,10 @@ def test_csv_export_filters_activity_and_neutralises_formula_cells(api):
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/csv")
     assert response.headers["cache-control"] == "private, no-store"
+    assert response.content.startswith(b"\xef\xbb\xbf")
     body = response.content.decode("utf-8-sig")
     assert "'=HYPERLINK" in body
-    assert "'@SUM(1+1)" in body
+    assert "' \t=SUM(1+1)" in body
     assert "45000" in body
 
 
