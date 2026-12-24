@@ -14,6 +14,9 @@ depends_on = None
 
 
 def upgrade() -> None:
+    op.create_unique_constraint(
+        "uq_financial_records_business_id_id", "financial_records", ["business_id", "id"]
+    )
     op.create_table(
         "financial_record_adjustments",
         sa.Column("id", sa.Uuid(), nullable=False),
@@ -35,7 +38,12 @@ def upgrade() -> None:
             "created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
         ),
         sa.ForeignKeyConstraint(["business_id"], ["businesses.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(["financial_record_id"], ["financial_records.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(
+            ["business_id", "financial_record_id"],
+            ["financial_records.business_id", "financial_records.id"],
+            name="fk_financial_adjustment_same_business_record",
+            ondelete="CASCADE",
+        ),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint(
             "business_id", "financial_record_id", "revision_number",
@@ -97,3 +105,6 @@ def downgrade() -> None:
     op.execute("ALTER TABLE financial_record_adjustments DISABLE ROW LEVEL SECURITY")
     op.drop_index("ix_financial_adjustments_business_record", table_name="financial_record_adjustments")
     op.drop_table("financial_record_adjustments")
+    op.drop_constraint(
+        "uq_financial_records_business_id_id", "financial_records", type_="unique"
+    )
