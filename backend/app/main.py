@@ -563,13 +563,27 @@ def create_app() -> FastAPI:
                         "descriptive fields instead"
                     ),
                 )
-            if payload.record_type == "credit_sale" and payload.amount_minor < paid_minor:
-                raise HTTPException(
-                    status_code=409,
-                    detail=(
-                        "Corrected credit-sale amount cannot be below repayments already received"
-                    ),
+            if payload.record_type == "credit_sale":
+                if payload.amount_minor < paid_minor:
+                    raise HTTPException(
+                        status_code=409,
+                        detail=(
+                            "Corrected credit-sale amount cannot be below repayments already received"
+                        ),
+                    )
+                earliest_repayment = session.scalar(
+                    select(func.min(CreditRepayment.received_on)).where(
+                        CreditRepayment.business_id == business_id,
+                        CreditRepayment.credit_record_id == record_id,
+                    )
                 )
+                if earliest_repayment is not None and payload.occurred_on > earliest_repayment:
+                    raise HTTPException(
+                        status_code=409,
+                        detail=(
+                            "Corrected credit-sale date cannot be after a repayment already received"
+                        ),
+                    )
             replacement = {
                 "record_type": payload.record_type,
                 "amount_minor": payload.amount_minor,
@@ -723,13 +737,30 @@ def create_app() -> FastAPI:
         )
         if credit_sale is None:
             raise HTTPException(status_code=404, detail="Credit sale not found")
+        latest_adjustment = session.scalar(
+            select(FinancialRecordAdjustment)
+            .where(
+                FinancialRecordAdjustment.business_id == business_id,
+                FinancialRecordAdjustment.financial_record_id == credit_record_id,
+            )
+            .order_by(FinancialRecordAdjustment.revision_number.desc())
+            .limit(1)
+        )
+        effective_credit_sale = _effective_values(credit_sale, latest_adjustment)
+        if effective_credit_sale["status"] == "void":
+            raise HTTPException(status_code=409, detail="A voided credit sale cannot receive repayments")
+        if payload.received_on < effective_credit_sale["occurred_on"]:
+            raise HTTPException(
+                status_code=422,
+                detail="Repayment date cannot be before the effective credit-sale date",
+            )
         paid_minor = session.scalar(
             select(func.coalesce(func.sum(CreditRepayment.amount_minor), 0)).where(
                 CreditRepayment.business_id == business_id,
                 CreditRepayment.credit_record_id == credit_record_id,
             )
         )
-        outstanding_minor = credit_sale.amount_minor - int(paid_minor or 0)
+        outstanding_minor = int(effective_credit_sale["amount_minor"]) - int(paid_minor or 0)
         if payload.amount_minor > outstanding_minor:
             raise HTTPException(
                 status_code=422,
