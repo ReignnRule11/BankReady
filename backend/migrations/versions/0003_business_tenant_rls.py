@@ -1,4 +1,4 @@
-"""Enable PostgreSQL row-level security for business tenant data.
+"""Enable PostgreSQL row-level security for business tenant reads.
 
 Revision ID: 0003_tenant_rls
 Revises: 0002_financial_records
@@ -40,14 +40,16 @@ def upgrade() -> None:
     for table, predicate in TABLE_POLICIES.items():
         op.execute(f'ALTER TABLE "{table}" ENABLE ROW LEVEL SECURITY')
         op.execute(f'ALTER TABLE "{table}" FORCE ROW LEVEL SECURITY')
+        # Read policies are explicit. No INSERT/UPDATE/DELETE policy is added:
+        # writes remain denied until audited, role-aware write paths are shipped.
         op.execute(
-            f'CREATE POLICY "{table}_tenant_isolation" ON "{table}" '
-            f"USING ({predicate}) WITH CHECK ({predicate})"
+            f'CREATE POLICY "{table}_tenant_select" ON "{table}" '
+            f"FOR SELECT USING ({predicate})"
         )
 
 
 def downgrade() -> None:
     for table in reversed(tuple(TABLE_POLICIES)):
-        op.execute(f'DROP POLICY IF EXISTS "{table}_tenant_isolation" ON "{table}"')
+        op.execute(f'DROP POLICY IF EXISTS "{table}_tenant_select" ON "{table}"')
         op.execute(f'ALTER TABLE "{table}" NO FORCE ROW LEVEL SECURITY')
         op.execute(f'ALTER TABLE "{table}" DISABLE ROW LEVEL SECURITY')
