@@ -17,18 +17,42 @@ alembic upgrade head
 uvicorn app.main:app --reload
 ```
 
-The API is available at http://127.0.0.1:8000.
-- Health: GET /healthz
-- Verified identity: GET /auth/me (requires Clerk session token)
-- OpenAPI: /docs
+The API is available at http://127.0.0.1:8000. OpenAPI documentation is at /docs.
 
-## Configuration
-Set DATABASE_URL to a PostgreSQL SQLAlchemy URL in deployed environments. Configure Clerk server-side using:
-- CLERK_JWT_KEY: PEM public signing key from Clerk (not the secret API key).
-- CLERK_ISSUER: exact issuer for the Clerk instance.
-- CLERK_AUTHORIZED_PARTIES: comma-separated trusted frontend origins.
+## Authentication and configuration
 
-Never commit credentials. Never expose CLERK_SECRET_KEY or database credentials to the frontend.
+Private endpoints require a verified Clerk bearer token. Configure:
+- `DATABASE_URL`: PostgreSQL SQLAlchemy URL for deployed environments.
+- `CLERK_JWT_KEY`: PEM public signing key from Clerk (not the secret API key).
+- `CLERK_ISSUER`: exact issuer for the Clerk instance.
+- `CLERK_AUTHORIZED_PARTIES`: comma-separated trusted frontend origins.
+
+Never commit credentials. Never expose Clerk secret keys or database credentials to the frontend.
+
+## Financial API
+
+All routes are scoped to a business UUID and require current membership.
+
+| Method | Route | Access |
+|---|---|---|
+| GET | `/businesses/{business_id}/access` | Any member |
+| POST | `/businesses/{business_id}/financial-records` | owner, admin, bookkeeper |
+| GET | `/businesses/{business_id}/financial-records` | Any member |
+| POST | `/businesses/{business_id}/credit-sales/{credit_record_id}/repayments` | owner, admin, bookkeeper |
+| GET | `/businesses/{business_id}/financial-summary` | Any member |
+
+Financial write requests require an `Idempotency-Key` header (8–100 characters). Repeating the same key and payload for the same actor/business replays the original resource; reusing a key with a different payload returns HTTP 409. Amounts are positive integer minor units, and the currency must match the business operating currency.
+
+Credit repayments are linked to an existing credit sale, use that sale's currency, and cannot exceed its remaining balance. Sales and repayments are reported separately: repayment receipts do not inflate sales totals.
+
+Successful financial writes and their audit metadata are committed in the same database transaction. Audit metadata records the verified actor, action, target, business and optional request ID; it does not store transaction notes or document contents.
+
+## Important current limitations
+
+- The API supports creation and read/list/summary operations. Correction, void, delete, business provisioning, membership administration, exports and document storage are not implemented by this milestone.
+- RLS write policies permit INSERT only for financial records, repayments and audit events. UPDATE and DELETE remain denied.
+- The opt-in PostgreSQL RLS integration suite must be run against a migrated disposable PostgreSQL database with a non-BYPASSRLS application role and a separate privileged test seeding role. SQLite tests do not prove PostgreSQL RLS.
+- Configure production Clerk and Neon credentials, database grants, backups and restore testing before handling real SME data.
 
 ## Database migrations
 
@@ -37,10 +61,6 @@ alembic upgrade head
 alembic downgrade -1
 alembic revision --autogenerate -m "describe schema change"
 ```
-
-Money is stored as integer minor units with a currency code. Repayments link to originating credit sales and are not counted as second sales.
-
-Verified identity is not business authorization. Private routes must check the verified Clerk subject against current BankReady BusinessMembership records. PostgreSQL RLS and production-engine tenant-isolation tests remain release gates.
 
 ## Tests and quality checks
 

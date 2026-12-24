@@ -34,6 +34,9 @@ class FinancialRecord(Base):
     customer_reference: Mapped[str | None] = mapped_column(String(120))
     category: Mapped[str | None] = mapped_column(String(80))
     note: Mapped[str | None] = mapped_column(String(500))
+    created_by: Mapped[str | None] = mapped_column(String(255))
+    idempotency_key: Mapped[str | None] = mapped_column(String(100))
+    request_fingerprint: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -50,6 +53,12 @@ class FinancialRecord(Base):
             "record_type",
             "currency_code",
             name="uq_financial_records_repayment_reference",
+        ),
+        UniqueConstraint(
+            "business_id",
+            "created_by",
+            "idempotency_key",
+            name="uq_financial_record_idempotency",
         ),
         CheckConstraint(
             "record_type IN ('cash_sale', 'credit_sale', 'expense')",
@@ -75,6 +84,9 @@ class CreditRepayment(Base):
     currency_code: Mapped[str] = mapped_column(String(3), nullable=False)
     received_on: Mapped[date] = mapped_column(Date, nullable=False)
     note: Mapped[str | None] = mapped_column(String(500))
+    created_by: Mapped[str | None] = mapped_column(String(255))
+    idempotency_key: Mapped[str | None] = mapped_column(String(100))
+    request_fingerprint: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -92,6 +104,12 @@ class CreditRepayment(Base):
             ],
             name="fk_credit_repayments_credit_sale_same_currency",
             ondelete="CASCADE",
+        ),
+        UniqueConstraint(
+            "business_id",
+            "created_by",
+            "idempotency_key",
+            name="uq_credit_repayment_idempotency",
         ),
         CheckConstraint(
             "credit_record_type = 'credit_sale'",

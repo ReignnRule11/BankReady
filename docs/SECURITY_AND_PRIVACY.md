@@ -50,7 +50,9 @@ Collect only data needed for a defined feature. Avoid identity data unless a val
 ### Financial manipulation and repudiation
 - Use integer minor units and explicit currency codes.
 - Validate amount/date/category on the server.
-- Use idempotency keys for transaction creation and sync.
+- Require scoped idempotency keys for financial creation; store a request fingerprint so retries replay only the same payload and conflicting key reuse is rejected.
+- Commit the financial row and its audit event atomically; audit metadata must not include free-text transaction notes or document contents.
+- Enforce writer roles server-side and use database constraints plus row locks to prevent repayment overflows.
 - Record who created, corrected, voided, or exported financial records.
 - Prefer append-oriented adjustment history over destructive edits.
 - Reconcile totals with deterministic tests.
