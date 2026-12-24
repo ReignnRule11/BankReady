@@ -42,12 +42,17 @@ All routes are scoped to a business UUID and require current membership.
 | GET | `/businesses/{business_id}/financial-records` | Any member |
 | POST | `/businesses/{business_id}/credit-sales/{credit_record_id}/repayments` | owner, admin, bookkeeper |
 | GET | `/businesses/{business_id}/financial-summary` | Any member |
-| POST | `/businesses/{business_id}/financial-records/{record_id}/adjustments` | owner, admin, bookkeeper |
+| GET | `/businesses/{business_id}/financial-summary/period?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD` | Any member |
+| GET | `/businesses/{business_id}/financial-records/export.csv?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD` | Any member |
 | POST | `/businesses/{business_id}/financial-records/{record_id}/adjustments` | owner, admin, bookkeeper |
 
 Financial write requests require an `Idempotency-Key` header (8–100 characters). Repeating the same key and payload for the same actor/business replays the original resource; reusing a key with a different payload returns HTTP 409. Amounts are positive integer minor units, and the currency must match the business operating currency.
 
 Credit repayments are linked to an existing credit sale, use that sale's currency, and cannot exceed its remaining balance. Sales and repayments are reported separately: repayment receipts do not inflate sales totals.
+
+The period summary accepts inclusive `start_date` and `end_date` filters (either may be omitted). Sales and expenses are grouped by the effective record date after corrections; repayments are grouped by their received date. The outstanding customer-credit figure is a balance as of `end_date` (or the latest recorded activity when omitted), not merely the net movement during the selected period. Reversed date ranges return HTTP 422.
+
+The CSV export contains financial-record and repayment activity as separate rows. It applies the same effective-date and void rules, includes adjustment reason/status, and does not double-count repayments as sales. Text cells beginning with spreadsheet formula characters are neutralised; the response is private, non-cacheable, UTF-8 CSV, and marked `nosniff`. CSV values remain in integer minor units; the export does not perform locale-specific currency formatting.
 
 Successful financial writes and their audit metadata are committed in the same database transaction. Audit metadata records the verified actor, action, target, business and optional request ID; it does not store transaction notes or document contents.
 
