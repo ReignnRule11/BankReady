@@ -73,12 +73,10 @@ def test_rls_isolates_business_and_financial_rows():
                 text("SELECT set_config('app.user_subject', :subject, true)"),
                 {"subject": "clerk_user_a"},
             )
-            visible_businesses = session.execute(
-                text("SELECT id FROM businesses")
-            ).scalars().all()
-            visible_records = session.execute(
-                text("SELECT business_id FROM financial_records")
-            ).scalars().all()
+            visible_businesses = session.execute(text("SELECT id FROM businesses")).scalars().all()
+            visible_records = (
+                session.execute(text("SELECT business_id FROM financial_records")).scalars().all()
+            )
 
             assert visible_businesses == [business_a_id]
             assert visible_records == [business_a_id]
