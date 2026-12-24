@@ -248,7 +248,9 @@ def create_app() -> FastAPI:
         request: Request,
         current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
         session: Annotated[Session, Depends(get_session)],
-        idempotency_key: Annotated[str, Header(alias="Idempotency-Key", min_length=8, max_length=100)],
+        idempotency_key: Annotated[
+            str, Header(alias="Idempotency-Key", min_length=8, max_length=100)
+        ],
     ) -> dict[str, object]:
         """Record a repayment without counting it as a second sale or overpaying a receivable."""
         require_business_access(
