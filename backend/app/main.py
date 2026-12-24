@@ -1,8 +1,12 @@
+import uuid
 from typing import Annotated
 
 from fastapi import Depends, FastAPI
+from sqlalchemy.orm import Session
 
+from app.db import get_session
 from app.security.authentication import AuthenticatedUser, get_current_user
+from app.security.authorization import require_business_access
 
 
 def create_app() -> FastAPI:
@@ -27,6 +31,20 @@ def create_app() -> FastAPI:
     ) -> dict[str, str | None]:
         """Return minimal identity information from a verified Clerk session."""
         return {"subject": current_user.subject, "session_id": current_user.session_id}
+
+    @application.get("/businesses/{business_id}/access", tags=["businesses"])
+    def read_business_access(
+        business_id: uuid.UUID,
+        current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+        session: Annotated[Session, Depends(get_session)],
+    ) -> dict[str, str]:
+        """Confirm current BankReady membership; never trust client-supplied roles."""
+        membership = require_business_access(
+            session,
+            business_id=business_id,
+            authenticated_user_subject=current_user.subject,
+        )
+        return {"business_id": str(business_id), "role": membership.role}
 
     return application
 
