@@ -885,12 +885,12 @@ def create_app() -> FastAPI:
             if item["record_type"] == "cash_sale"
         )
         credit_sales = sum(
-            int(item["amount_minor"]) for item in period_values
+            int(item["amount_minor"])
+            for item in period_values
             if item["record_type"] == "credit_sale"
         )
         expenses = sum(
-            int(item["amount_minor"]) for item in period_values
-            if item["record_type"] == "expense"
+            int(item["amount_minor"]) for item in period_values if item["record_type"] == "expense"
         )
         period_repayments_minor = sum(item.amount_minor for item in period_repayments)
 
