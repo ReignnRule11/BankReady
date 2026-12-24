@@ -6,6 +6,7 @@ from sqlalchemy import (
     Date,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Integer,
     String,
     UniqueConstraint,
@@ -26,9 +27,7 @@ class FinancialRecordAdjustment(Base):
     business_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("businesses.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    financial_record_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("financial_records.id", ondelete="CASCADE"), nullable=False, index=True
-    )
+    financial_record_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False, index=True)
     revision_number: Mapped[int] = mapped_column(Integer, nullable=False)
     action: Mapped[str] = mapped_column(String(10), nullable=False)
     reason: Mapped[str] = mapped_column(String(500), nullable=False)
@@ -46,6 +45,12 @@ class FinancialRecordAdjustment(Base):
     )
 
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["business_id", "financial_record_id"],
+            ["financial_records.business_id", "financial_records.id"],
+            name="fk_financial_adjustment_same_business_record",
+            ondelete="CASCADE",
+        ),
         UniqueConstraint(
             "business_id", "financial_record_id", "revision_number",
             name="uq_financial_adjustment_revision",
