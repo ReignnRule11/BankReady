@@ -194,6 +194,8 @@ def create_app() -> FastAPI:
         try:
             session.add(record)
             session.flush()
+            session.refresh(record)
+            response_data = _record_response(record)
             _write_audit_event(
                 session,
                 business_id=business_id,
@@ -201,10 +203,9 @@ def create_app() -> FastAPI:
                 action=f"financial_record.created.{payload.record_type}",
                 target_type="financial_record",
                 target_id=record.id,
-                request_id=request.headers.get("X-Request-ID"),
+                request_id=request.headers.get("X-Request-ID", "")[:100] or None,
             )
             session.commit()
-            session.refresh(record)
         except IntegrityError as exc:
             session.rollback()
             raise HTTPException(
@@ -213,7 +214,7 @@ def create_app() -> FastAPI:
         except Exception:
             session.rollback()
             raise
-        return _record_response(record)
+        return response_data
 
     @application.get("/businesses/{business_id}/financial-records", tags=["financial records"])
     def list_financial_records(
@@ -318,6 +319,8 @@ def create_app() -> FastAPI:
         try:
             session.add(repayment)
             session.flush()
+            session.refresh(repayment)
+            response_data = _repayment_response(repayment)
             _write_audit_event(
                 session,
                 business_id=business_id,
@@ -325,10 +328,9 @@ def create_app() -> FastAPI:
                 action="credit_repayment.created",
                 target_type="credit_repayment",
                 target_id=repayment.id,
-                request_id=request.headers.get("X-Request-ID"),
+                request_id=request.headers.get("X-Request-ID", "")[:100] or None,
             )
             session.commit()
-            session.refresh(repayment)
         except IntegrityError as exc:
             session.rollback()
             raise HTTPException(
@@ -337,7 +339,7 @@ def create_app() -> FastAPI:
         except Exception:
             session.rollback()
             raise
-        return _repayment_response(repayment)
+        return response_data
 
     @application.get("/businesses/{business_id}/financial-summary", tags=["financial records"])
     def read_financial_summary(
