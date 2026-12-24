@@ -52,11 +52,15 @@ class FinancialRecordAdjustment(Base):
             ondelete="CASCADE",
         ),
         UniqueConstraint(
-            "business_id", "financial_record_id", "revision_number",
+            "business_id",
+            "financial_record_id",
+            "revision_number",
             name="uq_financial_adjustment_revision",
         ),
         UniqueConstraint(
-            "business_id", "actor_subject", "idempotency_key",
+            "business_id",
+            "actor_subject",
+            "idempotency_key",
             name="uq_financial_adjustment_idempotency",
         ),
     )
