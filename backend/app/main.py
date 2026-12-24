@@ -159,6 +159,7 @@ def create_app() -> FastAPI:
         try:
             session.add(business)
             session.flush()
+            session.refresh(business)
             membership = BusinessMembership(
                 business_id=business.id,
                 user_subject=current_user.subject,
