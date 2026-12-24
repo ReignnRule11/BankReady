@@ -320,6 +320,33 @@ def test_adjustment_idempotency_and_viewer_permission(api):
     assert replay.json()["replayed"] is True
 
 
+def test_viewer_cannot_adjust_financial_records(api):
+    client, engine, business_id = api
+    created = client.post(
+        f"/businesses/{business_id}/financial-records",
+        json=sale_payload(),
+        headers={"Idempotency-Key": "viewer-adjust-source"},
+    ).json()
+    application = create_app()
+
+    def viewer():
+        return AuthenticatedUser(subject="clerk_viewer")
+
+    def override_session():
+        with Session(engine) as session:
+            yield session
+
+    application.dependency_overrides[get_current_user] = viewer
+    application.dependency_overrides[get_session] = override_session
+    with TestClient(application) as viewer_client:
+        response = viewer_client.post(
+            f"/businesses/{business_id}/financial-records/{created['id']}/adjustments",
+            json={"action": "void", "reason": "Duplicate"},
+            headers={"Idempotency-Key": "viewer-adjust-0001"},
+        )
+    assert response.status_code == 403
+
+
 def test_viewer_cannot_write_financial_records(api):
     _client, engine, business_id = api
     application = create_app()
