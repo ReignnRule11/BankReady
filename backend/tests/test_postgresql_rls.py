@@ -83,12 +83,10 @@ def test_rls_isolates_business_and_financial_rows():
 
         with Session(app_engine) as session, session.begin():
             # Missing tenant context must expose no tenant rows.
-            visible_businesses = session.execute(
-                text("SELECT id FROM businesses")
-            ).scalars().all()
-            visible_records = session.execute(
-                text("SELECT business_id FROM financial_records")
-            ).scalars().all()
+            visible_businesses = session.execute(text("SELECT id FROM businesses")).scalars().all()
+            visible_records = (
+                session.execute(text("SELECT business_id FROM financial_records")).scalars().all()
+            )
             assert visible_businesses == []
             assert visible_records == []
     finally:
