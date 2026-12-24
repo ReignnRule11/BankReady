@@ -42,6 +42,7 @@ All routes are scoped to a business UUID and require current membership.
 | GET | `/businesses/{business_id}/financial-records` | Any member |
 | POST | `/businesses/{business_id}/credit-sales/{credit_record_id}/repayments` | owner, admin, bookkeeper |
 | GET | `/businesses/{business_id}/financial-summary` | Any member |
+| POST | `/businesses/{business_id}/financial-records/{record_id}/adjustments` | owner, admin, bookkeeper |
 
 Financial write requests require an `Idempotency-Key` header (8–100 characters). Repeating the same key and payload for the same actor/business replays the original resource; reusing a key with a different payload returns HTTP 409. Amounts are positive integer minor units, and the currency must match the business operating currency.
 
@@ -49,9 +50,11 @@ Credit repayments are linked to an existing credit sale, use that sale's currenc
 
 Successful financial writes and their audit metadata are committed in the same database transaction. Audit metadata records the verified actor, action, target, business and optional request ID; it does not store transaction notes or document contents.
 
+Corrections and voids append a numbered adjustment snapshot; the original financial row is never updated. A correction supplies the complete replacement values and a reason. A voided record is excluded from summaries but remains visible with its original values and void status. Adjustment writes require an idempotency key. A credit sale with repayments cannot be voided or changed to another record type, and its corrected amount cannot fall below repayments already received.
+
 ## Important current limitations
 
-- The API supports business creation and owner provisioning, business listing, financial record creation, read/list/summary operations. Correction, void, delete, membership invitations/administration, exports and document storage are not implemented by this milestone.
+- The API supports business creation and owner provisioning, business listing, financial record creation, read/list/summary operations. Delete, membership invitations/administration, exports and document storage are not implemented by this milestone.
 - RLS permits business insertion only when `created_by` matches the verified transaction subject; the first membership must be that same subject with the `owner` role. Membership INSERT does not permit self-enrolment in an existing business. Financial records, repayments and audit events have tenant-scoped INSERT policies. UPDATE and DELETE remain denied.
 - The opt-in PostgreSQL RLS integration suite must be run against a migrated disposable PostgreSQL database with a non-BYPASSRLS application role and a separate privileged test seeding role. SQLite tests do not prove PostgreSQL RLS.
 - Configure production Clerk and Neon credentials, database grants, backups and restore testing before handling real SME data.
