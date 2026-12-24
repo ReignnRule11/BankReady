@@ -519,15 +519,10 @@ def create_app() -> FastAPI:
                     status_code=422,
                     detail="A correction must provide record_type, amount_minor and occurred_on",
                 )
-            if payload.record_type != record.record_type and paid_minor:
+            if payload.record_type != record.record_type:
                 raise HTTPException(
                     status_code=409,
-                    detail="A credit sale with repayments cannot change record type",
-                )
-            if record.record_type == "credit_sale" and payload.record_type != "credit_sale" and paid_minor:
-                raise HTTPException(
-                    status_code=409,
-                    detail="A credit sale with repayments cannot change record type",
+                    detail="Record type is immutable; correct the amount, date or descriptive fields instead",
                 )
             if payload.record_type == "credit_sale" and payload.amount_minor < paid_minor:
                 raise HTTPException(
@@ -578,7 +573,11 @@ def create_app() -> FastAPI:
                 session,
                 business_id=business_id,
                 actor=current_user.subject,
-                action=f"financial_record.{payload.action}d",
+                action=(
+                    "financial_record.corrected"
+                    if payload.action == "correct"
+                    else "financial_record.voided"
+                ),
                 target_type="financial_record",
                 target_id=record_id,
                 request_id=request.headers.get("X-Request-ID", "")[:100] or None,
