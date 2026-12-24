@@ -14,25 +14,28 @@ Exit gate: evidence-backed problem definition, agreed target user, prioritised r
 
 ## Phase 1 — Engineering foundation
 - [ ] Agree stack and hosting after cost/security review.
-- [ ] Add CI for formatting, linting, type checks, unit tests, dependency/security checks.
-- [ ] Define environment variable contract and example environment file.
-- [ ] Add migrations and synthetic seed data.
-- [ ] Implement authentication and business membership.
-- [ ] Add tenant isolation tests and audit-event foundation.
-- [ ] Add observability and error handling.
+- [x] Add CI for formatting, linting, and unit tests.
+- [x] Define environment variable contract and example environment file.
+- [x] Add migrations and database schema.
+- [x] Implement Clerk authentication and business membership authorisation.
+- [x] Add tenant RLS policies and an audit-event foundation.
+- [ ] Run PostgreSQL RLS isolation tests with separate application/admin roles.
+- [ ] Add production observability, backup and restore validation.
 
-Exit gate: CI passes; unauthorised and cross-business access tests pass.
+Exit gate: CI passes; unauthorised and cross-business access tests pass on PostgreSQL, not only SQLite.
 
 ## Phase 2 — Ledger vertical slice
-- [ ] Create business profile.
-- [ ] Record sale and expense.
-- [ ] Record customer credit and repayments.
-- [ ] Correct/void records with reason and audit history.
-- [ ] Build deterministic daily and period summaries.
-- [ ] Add CSV export.
-- [ ] Verify calculations against hand-worked fixtures.
+- [ ] Create business profile and safe owner provisioning.
+- [x] Record cash sales, credit sales and expenses through authenticated API.
+- [x] Record customer credit repayments with outstanding-balance validation.
+- [x] Build deterministic lifetime financial summary endpoint.
+- [x] Add idempotent financial writes and atomic audit metadata.
+- [ ] Correct/void records with reason and append-only adjustment history.
+- [ ] Add date-bounded summaries and CSV export.
+- [ ] Verify calculations against hand-worked fixtures and a PostgreSQL test database.
+- [ ] Manually verify the API-backed workflow on Android.
 
-Exit gate: pilot user completes a representative workflow on Android; calculations reconcile exactly.
+Exit gate: pilot user completes a representative workflow on Android; calculations reconcile exactly; PostgreSQL tenant isolation and write permissions are verified.
 
 ## Phase 3 — Document and readiness workflow
 - [ ] Define versioned readiness checklist with domain expert.
@@ -69,15 +72,12 @@ Exit gate: reproducible demo, documented test evidence, validated user feedback,
 
 P0 work protects correctness, privacy, and the primary user journey. Avoid premature integrations, elaborate dashboards, native mobile apps, payments, and lender APIs until discovery demonstrates they are needed.
 
-## Suggested first issues
+## Suggested next issues
 
-1. Record SME discovery questions and interview protocol.
-2. Add CI baseline and repository quality checks.
-3. Define database schema and migrations.
-4. Implement business membership and tenant authorisation.
-5. Implement transaction ledger and deterministic summaries.
-6. Implement receivables and repayment tracking.
-7. Add readiness checklist and evidence links.
-8. Add private document upload and access controls.
+1. Configure an isolated PostgreSQL CI service and execute the RLS suite using non-BYPASSRLS runtime credentials.
+2. Implement safe business creation and owner membership provisioning.
+3. Add correction/void workflows with append-only adjustment history.
+4. Add date-bounded summaries and CSV export.
+5. Validate workflows with SMEs and an accounting domain reviewer.
 
 Each issue needs an owner, acceptance criteria, test plan, and linked PR. Merge only after CI and review pass.
