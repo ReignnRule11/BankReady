@@ -874,12 +874,14 @@ def create_app() -> FastAPI:
                 period_values.append(effective)
 
         period_repayments = [
-            item for item in repayments
+            item
+            for item in repayments
             if (start_date is None or item.received_on >= start_date)
             and (end_date is None or item.received_on <= end_date)
         ]
         cash_sales = sum(
-            int(item["amount_minor"]) for item in period_values
+            int(item["amount_minor"])
+            for item in period_values
             if item["record_type"] == "cash_sale"
         )
         credit_sales = sum(
@@ -895,7 +897,10 @@ def create_app() -> FastAPI:
         as_of_values = [
             _effective_values(record, adjustments.get(record.id))
             for record in records
-            if (end_date is None or _effective_values(record, adjustments.get(record.id))["occurred_on"] <= end_date)
+            if (
+                end_date is None
+                or _effective_values(record, adjustments.get(record.id))["occurred_on"] <= end_date
+            )
             and _effective_values(record, adjustments.get(record.id))["status"] != "void"
         ]
         credit_balance = sum(
@@ -952,11 +957,20 @@ def create_app() -> FastAPI:
 
         output = io.StringIO(newline="")
         writer = csv.writer(output)
-        writer.writerow([
-            "date", "event_type", "amount_minor", "currency_code",
-            "linked_credit_record_id", "customer_reference", "category",
-            "note", "record_status", "adjustment_reason",
-        ])
+        writer.writerow(
+            [
+                "date",
+                "event_type",
+                "amount_minor",
+                "currency_code",
+                "linked_credit_record_id",
+                "customer_reference",
+                "category",
+                "note",
+                "record_status",
+                "adjustment_reason",
+            ]
+        )
 
         def safe_cell(value: object) -> object:
             if value is None:
@@ -978,24 +992,39 @@ def create_app() -> FastAPI:
                 continue
             if end_date and event_date > end_date:
                 continue
-            rows.append((
-                event_date.isoformat(), str(effective["record_type"]),
-                int(effective["amount_minor"]), record.currency_code, "",
-                effective["customer_reference"], effective["category"],
-                effective["note"], effective["status"],
-                adjustment.reason if adjustment else "",
-            ))
+            rows.append(
+                (
+                    event_date.isoformat(),
+                    str(effective["record_type"]),
+                    int(effective["amount_minor"]),
+                    record.currency_code,
+                    "",
+                    effective["customer_reference"],
+                    effective["category"],
+                    effective["note"],
+                    effective["status"],
+                    adjustment.reason if adjustment else "",
+                )
+            )
         for repayment in repayments:
             if start_date and repayment.received_on < start_date:
                 continue
             if end_date and repayment.received_on > end_date:
                 continue
-            rows.append((
-                repayment.received_on.isoformat(), "credit_repayment",
-                repayment.amount_minor, repayment.currency_code,
-                str(repayment.credit_record_id), "", "", repayment.note,
-                "posted", "",
-            ))
+            rows.append(
+                (
+                    repayment.received_on.isoformat(),
+                    "credit_repayment",
+                    repayment.amount_minor,
+                    repayment.currency_code,
+                    str(repayment.credit_record_id),
+                    "",
+                    "",
+                    repayment.note,
+                    "posted",
+                    "",
+                )
+            )
         rows.sort(key=lambda row: (row[0], row[1], row[4]))
         for row in rows:
             writer.writerow([safe_cell(value) for value in row])
