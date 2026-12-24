@@ -475,10 +475,7 @@ def create_app() -> FastAPI:
             )
         )
         if replay is not None:
-            if (
-                replay.financial_record_id != record_id
-                or replay.request_fingerprint != fingerprint
-            ):
+            if replay.financial_record_id != record_id or replay.request_fingerprint != fingerprint:
                 raise HTTPException(
                     status_code=409, detail="Idempotency key was already used for another request"
                 )
@@ -795,10 +792,14 @@ def create_app() -> FastAPI:
             if adjustments.get(record.id) is None or adjustments[record.id].action != "void"
         ]
         cash_sales = sum(
-            int(item["amount_minor"]) for item in active_values if item["record_type"] == "cash_sale"
+            int(item["amount_minor"])
+            for item in active_values
+            if item["record_type"] == "cash_sale"
         )
         credit_sales = sum(
-            int(item["amount_minor"]) for item in active_values if item["record_type"] == "credit_sale"
+            int(item["amount_minor"])
+            for item in active_values
+            if item["record_type"] == "credit_sale"
         )
         expenses = sum(
             int(item["amount_minor"]) for item in active_values if item["record_type"] == "expense"
