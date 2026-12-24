@@ -77,7 +77,7 @@ jobs:
           GRANT SELECT ON ALL TABLES IN SCHEMA public TO bankready_app;
           GRANT INSERT ON businesses, business_memberships, financial_records, credit_repayments, audit_events, financial_record_adjustments TO bankready_app;
           -- Deliberately grant these verbs so the integration test proves RLS denies them.
-          GRANT UPDATE, DELETE ON financial_records, credit_repayments, audit_events TO bankready_app;
+          GRANT UPDATE, DELETE ON financial_records, credit_repayments, audit_events, financial_record_adjustments TO bankready_app;
           SQL
 
       - name: Check formatting
