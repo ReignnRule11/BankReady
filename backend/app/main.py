@@ -452,6 +452,20 @@ def create_app() -> FastAPI:
             authenticated_user_subject=current_user.subject,
             allowed_roles=WRITER_ROLES,
         )
+        if payload.action == "void" and any(
+            value is not None
+            for value in (
+                payload.record_type,
+                payload.amount_minor,
+                payload.occurred_on,
+                payload.customer_reference,
+                payload.category,
+                payload.note,
+            )
+        ):
+            raise HTTPException(
+                status_code=422, detail="Void adjustments cannot include replacement values"
+            )
         fingerprint = _fingerprint(payload)
         replay = session.scalar(
             select(FinancialRecordAdjustment).where(
@@ -486,6 +500,28 @@ def create_app() -> FastAPI:
         )
         if record is None:
             raise HTTPException(status_code=404, detail="Financial record not found")
+
+        # Re-check after acquiring the source-row lock so concurrent retries replay
+        # the committed adjustment rather than racing on the revision constraint.
+        replay = session.scalar(
+            select(FinancialRecordAdjustment).where(
+                FinancialRecordAdjustment.business_id == business_id,
+                FinancialRecordAdjustment.actor_subject == current_user.subject,
+                FinancialRecordAdjustment.idempotency_key == idempotency_key,
+            )
+        )
+        if replay is not None:
+            if replay.financial_record_id != record_id or replay.request_fingerprint != fingerprint:
+                raise HTTPException(
+                    status_code=409, detail="Idempotency key was already used for another request"
+                )
+            return {
+                "id": str(replay.id),
+                "financial_record_id": str(record_id),
+                "action": replay.action,
+                "revision_number": replay.revision_number,
+                "replayed": True,
+            }
 
         previous = session.scalar(
             select(FinancialRecordAdjustment)
