@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import jwt
 import pytest
@@ -32,7 +32,7 @@ def clerk_keys(monkeypatch):
 
 
 def make_token(private_key, **overrides):
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     claims = {
         "iss": "https://example.clerk.accounts.dev",
         "sub": "user_test_123",
@@ -59,7 +59,7 @@ def test_wrong_issuer_is_rejected(clerk_keys):
 
 
 def test_expired_token_is_rejected(clerk_keys):
-    expired = datetime.now(timezone.utc) - timedelta(minutes=5)
+    expired = datetime.now(UTC) - timedelta(minutes=5)
     with pytest.raises(HTTPException) as error:
         verify_clerk_token(make_token(clerk_keys, exp=expired))
     assert error.value.status_code == 401
