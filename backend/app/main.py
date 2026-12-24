@@ -1,10 +1,13 @@
+import csv
 import hashlib
+import io
 import json
 import uuid
 from datetime import date
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
+from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
@@ -825,6 +828,216 @@ def create_app() -> FastAPI:
             "voided_record_count": len(records) - len(active_values),
             "repayment_count": len(repayments),
         }
+
+    @application.get(
+        "/businesses/{business_id}/financial-summary/period",
+        tags=["financial records"],
+    )
+    def read_period_financial_summary(
+        business_id: uuid.UUID,
+        current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+        session: Annotated[Session, Depends(get_session)],
+        start_date: date | None = None,
+        end_date: date | None = None,
+    ) -> dict[str, object]:
+        """Summarise activity in an inclusive date range and receivables as of its end."""
+        require_business_access(
+            session, business_id=business_id, authenticated_user_subject=current_user.subject
+        )
+        if start_date and end_date and start_date > end_date:
+            raise HTTPException(status_code=422, detail="start_date must not be after end_date")
+
+        # Corrections can change the effective date, so filter dates after
+        # resolving the latest adjustment rather than filtering source rows in SQL.
+        records = session.scalars(
+            select(FinancialRecord).where(FinancialRecord.business_id == business_id)
+        ).all()
+        adjustments = _latest_adjustments(
+            session, business_id=business_id, record_ids=[item.id for item in records]
+        )
+        repayments = session.scalars(
+            select(CreditRepayment).where(
+                CreditRepayment.business_id == business_id,
+                CreditRepayment.received_on <= end_date if end_date else True,
+            )
+        ).all()
+
+        period_values = []
+        for record in records:
+            effective = _effective_values(record, adjustments.get(record.id))
+            event_date = effective["occurred_on"]
+            if (
+                effective["status"] != "void"
+                and (start_date is None or event_date >= start_date)
+                and (end_date is None or event_date <= end_date)
+            ):
+                period_values.append(effective)
+
+        period_repayments = [
+            item
+            for item in repayments
+            if (start_date is None or item.received_on >= start_date)
+            and (end_date is None or item.received_on <= end_date)
+        ]
+        cash_sales = sum(
+            int(item["amount_minor"])
+            for item in period_values
+            if item["record_type"] == "cash_sale"
+        )
+        credit_sales = sum(
+            int(item["amount_minor"])
+            for item in period_values
+            if item["record_type"] == "credit_sale"
+        )
+        expenses = sum(
+            int(item["amount_minor"]) for item in period_values if item["record_type"] == "expense"
+        )
+        period_repayments_minor = sum(item.amount_minor for item in period_repayments)
+
+        as_of_values = [
+            _effective_values(record, adjustments.get(record.id))
+            for record in records
+            if (
+                end_date is None
+                or _effective_values(record, adjustments.get(record.id))["occurred_on"] <= end_date
+            )
+            and _effective_values(record, adjustments.get(record.id))["status"] != "void"
+        ]
+        credit_balance = sum(
+            int(item["amount_minor"])
+            for item in as_of_values
+            if item["record_type"] == "credit_sale"
+        ) - sum(item.amount_minor for item in repayments)
+
+        currencies = {record.currency_code for record in records}
+        return {
+            "business_id": str(business_id),
+            "currency_code": next(iter(currencies)) if len(currencies) == 1 else None,
+            "start_date": start_date.isoformat() if start_date else None,
+            "end_date": end_date.isoformat() if end_date else None,
+            "cash_sales_minor": cash_sales,
+            "credit_sales_minor": credit_sales,
+            "sales_total_minor": cash_sales + credit_sales,
+            "expenses_minor": expenses,
+            "repayments_received_minor": period_repayments_minor,
+            "cash_received_minor": cash_sales + period_repayments_minor,
+            "outstanding_customer_credit_minor": credit_balance,
+            "source_record_count": len(period_values),
+            "repayment_count": len(period_repayments),
+            "balance_as_of": end_date.isoformat() if end_date else "latest recorded activity",
+        }
+
+    @application.get(
+        "/businesses/{business_id}/financial-records/export.csv",
+        tags=["financial records"],
+    )
+    def export_financial_records_csv(
+        business_id: uuid.UUID,
+        current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+        session: Annotated[Session, Depends(get_session)],
+        start_date: date | None = None,
+        end_date: date | None = None,
+    ) -> Response:
+        """Export dated ledger activity; escape spreadsheet formula-leading text cells."""
+        require_business_access(
+            session, business_id=business_id, authenticated_user_subject=current_user.subject
+        )
+        if start_date and end_date and start_date > end_date:
+            raise HTTPException(status_code=422, detail="start_date must not be after end_date")
+
+        records = session.scalars(
+            select(FinancialRecord).where(FinancialRecord.business_id == business_id)
+        ).all()
+        adjustments = _latest_adjustments(
+            session, business_id=business_id, record_ids=[item.id for item in records]
+        )
+        repayments = session.scalars(
+            select(CreditRepayment).where(CreditRepayment.business_id == business_id)
+        ).all()
+
+        output = io.StringIO(newline="")
+        writer = csv.writer(output)
+        writer.writerow(
+            [
+                "date",
+                "event_type",
+                "amount_minor",
+                "currency_code",
+                "linked_credit_record_id",
+                "customer_reference",
+                "category",
+                "note",
+                "record_status",
+                "adjustment_reason",
+            ]
+        )
+
+        def safe_cell(value: object) -> object:
+            if value is None:
+                return ""
+            text_value = str(value)
+            probe = text_value.lstrip(" \t\r\n")
+            if probe.startswith(("=", "+", "-", "@", "\t", "\r")):
+                return "'" + text_value
+            return text_value
+
+        rows = []
+        for record in records:
+            adjustment = adjustments.get(record.id)
+            effective = _effective_values(record, adjustment)
+            event_date = effective["occurred_on"]
+            if effective["status"] == "void":
+                continue
+            if start_date and event_date < start_date:
+                continue
+            if end_date and event_date > end_date:
+                continue
+            rows.append(
+                (
+                    event_date.isoformat(),
+                    str(effective["record_type"]),
+                    int(effective["amount_minor"]),
+                    record.currency_code,
+                    "",
+                    effective["customer_reference"],
+                    effective["category"],
+                    effective["note"],
+                    effective["status"],
+                    adjustment.reason if adjustment else "",
+                )
+            )
+        for repayment in repayments:
+            if start_date and repayment.received_on < start_date:
+                continue
+            if end_date and repayment.received_on > end_date:
+                continue
+            rows.append(
+                (
+                    repayment.received_on.isoformat(),
+                    "credit_repayment",
+                    repayment.amount_minor,
+                    repayment.currency_code,
+                    str(repayment.credit_record_id),
+                    "",
+                    "",
+                    repayment.note,
+                    "posted",
+                    "",
+                )
+            )
+        rows.sort(key=lambda row: (row[0], row[1], row[4]))
+        for row in rows:
+            writer.writerow([safe_cell(value) for value in row])
+
+        return Response(
+            content="\\ufeff" + output.getvalue(),
+            media_type="text/csv; charset=utf-8",
+            headers={
+                "Content-Disposition": 'attachment; filename="bankready-financial-records.csv"',
+                "Cache-Control": "private, no-store",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
 
     return application
 

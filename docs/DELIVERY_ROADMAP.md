@@ -31,7 +31,7 @@ Exit gate: CI passes; unauthorised and cross-business access tests pass on Postg
 - [x] Build deterministic lifetime financial summary endpoint.
 - [x] Add idempotent financial writes and atomic audit metadata.
 - [x] Correct/void records with reason and append-only adjustment history.
-- [ ] Add date-bounded summaries and CSV export.
+- [x] Add date-bounded summaries and CSV export (implementation and focused tests added; CI validation pending).
 - [ ] Verify calculations against hand-worked fixtures and a PostgreSQL test database.
 - [ ] Manually verify the API-backed workflow on Android.
 
@@ -77,7 +77,7 @@ P0 work protects correctness, privacy, and the primary user journey. Avoid prema
 1. Configure an isolated PostgreSQL CI service and execute the RLS suite using non-BYPASSRLS runtime credentials.
 2. Implement safe business creation and owner membership provisioning.
 3. Add correction/void workflows with append-only adjustment history.
-4. Add date-bounded summaries and CSV export.
+4. Verify date-bounded reporting and CSV export in PostgreSQL CI, including correction-date and spreadsheet-formula edge cases.
 5. Validate workflows with SMEs and an accounting domain reviewer.
 
 Each issue needs an owner, acceptance criteria, test plan, and linked PR. Merge only after CI and review pass.
