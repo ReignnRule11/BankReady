@@ -430,7 +430,7 @@ def test_csv_export_filters_activity_and_neutralises_formula_cells(api):
             record_type="cash_sale",
             amount_minor=45000,
             occurred_on="2026-12-24",
-            customer_reference="=HYPERLINK(\\"https://bad.example\\",\\"open\\")",
+            customer_reference='=HYPERLINK("https://bad.example","open")',
             note="@SUM(1+1)",
         ),
         headers={"Idempotency-Key": "csv-injection-record-01"},
