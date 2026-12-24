@@ -976,8 +976,8 @@ def create_app() -> FastAPI:
             if value is None:
                 return ""
             text_value = str(value)
-            probe = text_value.lstrip(" \t\r\n")
-            if probe.startswith(("=", "+", "-", "@", "\t", "\r")):
+            probe = text_value.lstrip()
+            if (probe and ord(probe[0]) < 32) or probe.startswith(("=", "+", "-", "@")):
                 return "'" + text_value
             return text_value
 
@@ -1030,7 +1030,7 @@ def create_app() -> FastAPI:
             writer.writerow([safe_cell(value) for value in row])
 
         return Response(
-            content="\\ufeff" + output.getvalue(),
+            content="\ufeff" + output.getvalue(),
             media_type="text/csv; charset=utf-8",
             headers={
                 "Content-Disposition": 'attachment; filename="bankready-financial-records.csv"',
