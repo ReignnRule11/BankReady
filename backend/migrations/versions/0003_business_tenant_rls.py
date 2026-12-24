@@ -43,8 +43,7 @@ def upgrade() -> None:
         # Read policies are explicit. No INSERT/UPDATE/DELETE policy is added:
         # writes remain denied until audited, role-aware write paths are shipped.
         op.execute(
-            f'CREATE POLICY "{table}_tenant_select" ON "{table}" '
-            f"FOR SELECT USING ({predicate})"
+            f'CREATE POLICY "{table}_tenant_select" ON "{table}" FOR SELECT USING ({predicate})'
         )
 
 
