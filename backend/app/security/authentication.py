@@ -44,10 +44,10 @@ def verify_clerk_token(token: str) -> AuthenticatedUser:
         raise HTTPException(status_code=401, detail="Token subject is missing")
 
     authorized_party = claims.get("azp")
-    if authorizedized_party_is_invalid(authorized_party):
+    if authorized_party_is_invalid(authorized_party):
         raise HTTPException(status_code=401, detail="Untrusted token origin")
 
-    session_id = claims.get(" sid ") or claims.get("sid")
+    session_id = claims.get("sid")
     return AuthenticatedUser(subject=subject, session_id=session_id if isinstance(session_id, str) else None)
 
 
