@@ -17,10 +17,14 @@ def clerk_keys(monkeypatch):
         format=serialization.PrivateFormat.PKCS8,
         encryption_algorithm=serialization.NoEncryption(),
     ).decode()
-    public_pem = private_key.public_key().public_bytes(
-        encoding=serialization.Encoding.PEM,
-        format=serialization.PublicFormat.SubjectPublicKeyInfo,
-    ).decode()
+    public_pem = (
+        private_key.public_key()
+        .public_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+        .decode()
+    )
     monkeypatch.setenv("CLERK_JWT_KEY", public_pem)
     monkeypatch.setenv("CLERK_ISSUER", "https://example.clerk.accounts.dev")
     monkeypatch.setenv("CLERK_AUTHORIZED_PARTIES", "https://bankready.example")
