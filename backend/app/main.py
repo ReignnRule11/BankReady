@@ -555,12 +555,16 @@ def create_app() -> FastAPI:
             if payload.record_type != record.record_type:
                 raise HTTPException(
                     status_code=409,
-                    detail="Record type is immutable; correct the amount, date or descriptive fields instead",
+                    detail=(
+                        "Record type is immutable; correct the amount, date or descriptive fields instead"
+                    ),
                 )
             if payload.record_type == "credit_sale" and payload.amount_minor < paid_minor:
                 raise HTTPException(
                     status_code=409,
-                    detail="Corrected credit-sale amount cannot be below repayments already received",
+                    detail=(
+                        "Corrected credit-sale amount cannot be below repayments already received"
+                    ),
                 )
             replacement = {
                 "record_type": payload.record_type,
