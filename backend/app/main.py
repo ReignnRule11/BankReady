@@ -829,7 +829,6 @@ def create_app() -> FastAPI:
             "repayment_count": len(repayments),
         }
 
-
     @application.get(
         "/businesses/{business_id}/financial-summary/period",
         tags=["financial records"],
