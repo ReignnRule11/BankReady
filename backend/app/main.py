@@ -5,18 +5,33 @@ from datetime import date
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
-from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func, select
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db import get_session
-from app.models import AuditEvent, Business, CreditRepayment, FinancialRecord
+from app.models import AuditEvent, Business, BusinessMembership, CreditRepayment, FinancialRecord
 from app.security.authentication import AuthenticatedUser, get_current_user
 from app.security.authorization import require_business_access
 
 MAX_AMOUNT_MINOR = 9_223_372_036_854_775_807
 WRITER_ROLES = {"owner", "admin", "bookkeeper"}
+
+
+class BusinessInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=160)
+    currency: str = Field(default="NGN", pattern="^[A-Z]{3}$")
+
+    @field_validator("name")
+    @classmethod
+    def normalise_name(cls, value: str) -> str:
+        cleaned = " ".join(value.split())
+        if not cleaned:
+            raise ValueError("Business name cannot be blank")
+        return cleaned
 
 
 class FinancialRecordInput(BaseModel):
@@ -118,6 +133,94 @@ def create_app() -> FastAPI:
     ) -> dict[str, str | None]:
         """Return minimal identity information from a verified Clerk session."""
         return {"subject": current_user.subject, "session_id": current_user.session_id}
+
+    @application.post(
+        "/businesses",
+        tags=["businesses"],
+        status_code=status.HTTP_201_CREATED,
+    )
+    def create_business(
+        payload: BusinessInput,
+        request: Request,
+        current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+        session: Annotated[Session, Depends(get_session)],
+    ) -> dict[str, str]:
+        """Create a business and atomically grant its verified creator the owner role."""
+        if session.bind is not None and session.bind.dialect.name == "postgresql":
+            session.execute(
+                text("SELECT set_config('app.user_subject', :subject, true)"),
+                {"subject": current_user.subject},
+            )
+        business = Business(
+            name=payload.name,
+            currency=payload.currency,
+            created_by=current_user.subject,
+        )
+        try:
+            session.add(business)
+            session.flush()
+            membership = BusinessMembership(
+                business_id=business.id,
+                user_subject=current_user.subject,
+                role="owner",
+            )
+            session.add(membership)
+            session.flush()
+            _write_audit_event(
+                session,
+                business_id=business.id,
+                actor=current_user.subject,
+                action="business.created",
+                target_type="business",
+                target_id=business.id,
+                request_id=request.headers.get("X-Request-ID", "")[:100] or None,
+            )
+            session.flush()
+            result = {
+                "id": str(business.id),
+                "name": business.name,
+                "currency": business.currency,
+                "role": membership.role,
+                "created_at": business.created_at.isoformat() if business.created_at else "",
+            }
+            session.commit()
+            return result
+        except IntegrityError as exc:
+            session.rollback()
+            raise HTTPException(status_code=409, detail="Business could not be created") from exc
+        except Exception:
+            session.rollback()
+            raise
+
+    @application.get("/businesses", tags=["businesses"])
+    def list_my_businesses(
+        current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+        session: Annotated[Session, Depends(get_session)],
+    ) -> dict[str, object]:
+        """List only businesses with a membership for the verified Clerk subject."""
+        if session.bind is not None and session.bind.dialect.name == "postgresql":
+            session.execute(
+                text("SELECT set_config('app.user_subject', :subject, true)"),
+                {"subject": current_user.subject},
+            )
+        rows = session.execute(
+            select(Business, BusinessMembership.role)
+            .join(BusinessMembership, BusinessMembership.business_id == Business.id)
+            .where(BusinessMembership.user_subject == current_user.subject)
+            .order_by(Business.name.asc(), Business.id.asc())
+        ).all()
+        return {
+            "items": [
+                {
+                    "id": str(business.id),
+                    "name": business.name,
+                    "currency": business.currency,
+                    "role": role,
+                }
+                for business, role in rows
+            ],
+            "count": len(rows),
+        }
 
     @application.get("/businesses/{business_id}/access", tags=["businesses"])
     def read_business_access(
