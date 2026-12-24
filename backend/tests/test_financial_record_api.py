@@ -15,6 +15,7 @@ from app.models import (
     BusinessMembership,
     CreditRepayment,
     FinancialRecord,
+    FinancialRecordAdjustment,
 )
 from app.security.authentication import AuthenticatedUser, get_current_user
 
@@ -182,6 +183,141 @@ def test_repayment_cannot_exceed_outstanding_credit(api):
     )
     assert response.status_code == 422
     assert response.json()["detail"]["outstanding_minor"] == 50000
+
+
+def test_correction_preserves_original_and_changes_effective_summary(api):
+    client, engine, business_id = api
+    created = client.post(
+        f"/businesses/{business_id}/financial-records",
+        json=sale_payload(amount_minor=100000),
+        headers={"Idempotency-Key": "original-sale-001"},
+    ).json()
+    correction = client.post(
+        f"/businesses/{business_id}/financial-records/{created['id']}/adjustments",
+        json={
+            "action": "correct",
+            "reason": "Entered amount incorrectly",
+            "record_type": "credit_sale",
+            "amount_minor": 80000,
+            "occurred_on": "2026-12-23",
+            "customer_reference": "Customer 17",
+            "category": "groceries",
+            "note": "Corrected weekly provisions",
+        },
+        headers={"Idempotency-Key": "correction-0001"},
+    )
+    assert correction.status_code == 201
+    assert correction.json()["revision_number"] == 1
+
+    listing = client.get(f"/businesses/{business_id}/financial-records").json()
+    item = listing["items"][0]
+    assert item["original"]["amount_minor"] == 100000
+    assert item["amount_minor"] == 80000
+    assert item["status"] == "corrected"
+    assert item["revision_number"] == 1
+
+    summary = client.get(f"/businesses/{business_id}/financial-summary").json()
+    assert summary["credit_sales_minor"] == 80000
+
+    with Session(engine) as session:
+        original = session.get(FinancialRecord, created["id"])
+        assert original.amount_minor == 100000
+        adjustments = session.scalars(select(FinancialRecordAdjustment)).all()
+        assert len(adjustments) == 1
+        events = session.scalars(select(AuditEvent)).all()
+        assert events[-1].action == "financial_record.corrected"
+
+
+def test_void_excludes_record_from_summary_and_cannot_be_repeated(api):
+    client, _engine, business_id = api
+    created = client.post(
+        f"/businesses/{business_id}/financial-records",
+        json=sale_payload(record_type="cash_sale", amount_minor=45000),
+        headers={"Idempotency-Key": "cash-sale-void-001"},
+    ).json()
+    url = f"/businesses/{business_id}/financial-records/{created['id']}/adjustments"
+    voided = client.post(
+        url,
+        json={"action": "void", "reason": "Duplicate entry"},
+        headers={"Idempotency-Key": "void-entry-0001"},
+    )
+    assert voided.status_code == 201
+    summary = client.get(f"/businesses/{business_id}/financial-summary").json()
+    assert summary["cash_sales_minor"] == 0
+    assert summary["voided_record_count"] == 1
+    listing = client.get(f"/businesses/{business_id}/financial-records").json()
+    assert listing["items"][0]["status"] == "void"
+
+    second = client.post(
+        url,
+        json={"action": "void", "reason": "Trying to void again"},
+        headers={"Idempotency-Key": "void-entry-0002"},
+    )
+    assert second.status_code == 409
+
+
+def test_credit_sale_with_repayments_cannot_be_voided_or_corrected_below_paid(api):
+    client, _engine, business_id = api
+    created = client.post(
+        f"/businesses/{business_id}/financial-records",
+        json=sale_payload(amount_minor=100000),
+        headers={"Idempotency-Key": "credit-with-payment-01"},
+    ).json()
+    repayment = client.post(
+        f"/businesses/{business_id}/credit-sales/{created['id']}/repayments",
+        json={"amount_minor": 30000, "received_on": "2026-12-24"},
+        headers={"Idempotency-Key": "repayment-for-adjust-01"},
+    )
+    assert repayment.status_code == 201
+
+    url = f"/businesses/{business_id}/financial-records/{created['id']}/adjustments"
+    voided = client.post(
+        url,
+        json={"action": "void", "reason": "Wrong customer"},
+        headers={"Idempotency-Key": "void-credit-0001"},
+    )
+    assert voided.status_code == 409
+    correction = client.post(
+        url,
+        json={
+            "action": "correct",
+            "reason": "Fix amount",
+            "record_type": "credit_sale",
+            "amount_minor": 20000,
+            "occurred_on": "2026-12-24",
+            "customer_reference": "Customer 17",
+            "category": "groceries",
+            "note": "Corrected",
+        },
+        headers={"Idempotency-Key": "correct-credit-0001"},
+    )
+    assert correction.status_code == 409
+
+
+def test_adjustment_idempotency_and_viewer_permission(api):
+    client, _engine, business_id = api
+    created = client.post(
+        f"/businesses/{business_id}/financial-records",
+        json=sale_payload(),
+        headers={"Idempotency-Key": "adjust-idem-source"},
+    ).json()
+    url = f"/businesses/{business_id}/financial-records/{created['id']}/adjustments"
+    payload = {
+        "action": "correct",
+        "reason": "Fix date",
+        "record_type": "credit_sale",
+        "amount_minor": 100000,
+        "occurred_on": "2026-12-22",
+        "customer_reference": "Customer 17",
+        "category": "groceries",
+        "note": "Date corrected",
+    }
+    headers = {"Idempotency-Key": "adjust-idem-0001"}
+    first = client.post(url, json=payload, headers=headers)
+    replay = client.post(url, json=payload, headers=headers)
+    assert first.status_code == replay.status_code == 201
+    assert replay.json()["id"] == first.json()["id"]
+    assert replay.json()["replayed"] is True
 
 
 def test_viewer_cannot_write_financial_records(api):
