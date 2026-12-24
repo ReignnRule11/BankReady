@@ -28,7 +28,6 @@ def test_rls_isolates_tenants_and_enforces_insert_only_writes():
     credit_b_id = uuid.uuid4()
 
     try:
-        # Migrations and fixtures use the privileged test-only connection.
         with Session(admin_engine) as session, session.begin():
             session.add_all(
                 [
@@ -73,9 +72,12 @@ def test_rls_isolates_tenants_and_enforces_insert_only_writes():
             )
 
         with Session(app_engine) as session, session.begin():
-            assert session.scalar(
-                text("SELECT rolbypassrls FROM pg_roles WHERE rolname = current_user")
-            ) is False
+            assert (
+                session.scalar(
+                    text("SELECT rolbypassrls FROM pg_roles WHERE rolname = current_user")
+                )
+                is False
+            )
             table_owner = session.scalar(
                 text(
                     "SELECT pg_get_userbyid(relowner) FROM pg_class "
@@ -88,19 +90,16 @@ def test_rls_isolates_tenants_and_enforces_insert_only_writes():
                 text("SELECT set_config('app.user_subject', :subject, true)"),
                 {"subject": "clerk_user_a"},
             )
-            visible_businesses = session.execute(text("SELECT id FROM businesses")).scalars().all()
-            visible_memberships = session.execute(
+            assert session.execute(text("SELECT id FROM businesses")).scalars().all() == [
+                business_a_id
+            ]
+            assert session.execute(
                 text("SELECT business_id FROM business_memberships")
-            ).scalars().all()
-            visible_records = session.execute(
+            ).scalars().all() == [business_a_id]
+            assert session.execute(
                 text("SELECT business_id FROM financial_records")
-            ).scalars().all()
+            ).scalars().all() == [business_a_id]
 
-            assert visible_businesses == [business_a_id]
-            assert visible_memberships == [business_a_id]
-            assert visible_records == [business_a_id]
-
-            # Tenant A may add a record and an audit event in its own tenant.
             new_record_id = uuid.uuid4()
             session.execute(
                 text(
@@ -161,8 +160,7 @@ def test_rls_isolates_tenants_and_enforces_insert_only_writes():
                 },
             )
 
-            # A verified tenant-A context cannot insert into tenant B.
-            with pytest.raises(DBAPIError):
+            with pytest.raises(DBAPIError), session.begin_nested():
                 session.execute(
                     text(
                         """
@@ -183,22 +181,8 @@ def test_rls_isolates_tenants_and_enforces_insert_only_writes():
                         "fingerprint": "c" * 64,
                     },
                 )
-            session.rollback()
 
-        # The app role has no tenant context in a fresh transaction: no rows.
-        with Session(app_engine) as session, session.begin():
-            assert session.execute(text("SELECT id FROM businesses")).scalars().all() == []
-            assert (
-                session.execute(text("SELECT id FROM financial_records")).scalars().all() == []
-            )
-            assert session.execute(text("SELECT id FROM audit_events")).scalars().all() == []
-
-        # PostgreSQL RLS has no UPDATE or DELETE policy; granted verbs affect zero rows.
-        with Session(app_engine) as session, session.begin():
-            session.execute(
-                text("SELECT set_config('app.user_subject', :subject, true)"),
-                {"subject": "clerk_user_a"},
-            )
+            # The app role cannot update or delete rows even when SQL privileges exist.
             updated = session.execute(
                 text(
                     "UPDATE financial_records SET note = 'tampered' "
@@ -212,6 +196,11 @@ def test_rls_isolates_tenants_and_enforces_insert_only_writes():
             )
             assert updated.rowcount == 0
             assert deleted.rowcount == 0
+
+        with Session(app_engine) as session, session.begin():
+            assert session.execute(text("SELECT id FROM businesses")).scalars().all() == []
+            assert session.execute(text("SELECT id FROM financial_records")).scalars().all() == []
+            assert session.execute(text("SELECT id FROM audit_events")).scalars().all() == []
     finally:
         with admin_engine.begin() as connection:
             connection.execute(
