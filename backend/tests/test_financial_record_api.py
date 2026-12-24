@@ -410,6 +410,112 @@ def test_period_summary_filters_activity_and_reports_balance_as_of_end_date(api)
     assert day_two.json()["outstanding_customer_credit_minor"] == 80000
 
 
+def test_period_balance_includes_earlier_repayments_outside_selected_period(api):
+    client, _engine, business_id = api
+    credit = client.post(
+        f"/businesses/{business_id}/financial-records",
+        json=sale_payload(amount_minor=100000, occurred_on="2026-12-24"),
+        headers={"Idempotency-Key": "period-asof-credit-01"},
+    )
+    assert credit.status_code == 201
+    repayment = client.post(
+        f"/businesses/{business_id}/credit-sales/{credit.json()['id']}/repayments",
+        json={"amount_minor": 20000, "received_on": "2026-12-25"},
+        headers={"Idempotency-Key": "period-asof-repay-01"},
+    )
+    assert repayment.status_code == 201
+
+    response = client.get(
+        f"/businesses/{business_id}/financial-summary/period",
+        params={"start_date": "2026-12-26", "end_date": "2026-12-26"},
+    )
+    assert response.status_code == 200
+    assert response.json()["credit_sales_minor"] == 0
+    assert response.json()["repayments_received_minor"] == 0
+    assert response.json()["outstanding_customer_credit_minor"] == 80000
+
+
+def test_repayment_cannot_precede_effective_credit_sale_date(api):
+    client, _engine, business_id = api
+    credit = client.post(
+        f"/businesses/{business_id}/financial-records",
+        json=sale_payload(occurred_on="2026-12-24"),
+        headers={"Idempotency-Key": "repayment-date-credit-01"},
+    )
+    assert credit.status_code == 201
+    response = client.post(
+        f"/businesses/{business_id}/credit-sales/{credit.json()['id']}/repayments",
+        json={"amount_minor": 1000, "received_on": "2026-12-23"},
+        headers={"Idempotency-Key": "repayment-date-before-01"},
+    )
+    assert response.status_code == 422
+
+
+def test_repayment_uses_corrected_credit_amount_and_blocks_future_date_correction(api):
+    client, _engine, business_id = api
+    credit = client.post(
+        f"/businesses/{business_id}/financial-records",
+        json=sale_payload(amount_minor=100000, occurred_on="2026-12-24"),
+        headers={"Idempotency-Key": "corrected-credit-base-01"},
+    )
+    assert credit.status_code == 201
+    record_id = credit.json()["id"]
+    correction = client.post(
+        f"/businesses/{business_id}/financial-records/{record_id}/adjustments",
+        json={
+            "action": "correct",
+            "reason": "Correct original amount",
+            "record_type": "credit_sale",
+            "amount_minor": 80000,
+            "occurred_on": "2026-12-24",
+            "customer_reference": "Customer 17",
+            "category": "groceries",
+            "note": "Corrected amount",
+        },
+        headers={"Idempotency-Key": "corrected-credit-amount-01"},
+    )
+    assert correction.status_code == 201
+
+    repayment = client.post(
+        f"/businesses/{business_id}/credit-sales/{record_id}/repayments",
+        json={"amount_minor": 75000, "received_on": "2026-12-25"},
+        headers={"Idempotency-Key": "corrected-credit-repay-01"},
+    )
+    assert repayment.status_code == 201
+    overpayment = client.post(
+        f"/businesses/{business_id}/credit-sales/{record_id}/repayments",
+        json={"amount_minor": 6000, "received_on": "2026-12-26"},
+        headers={"Idempotency-Key": "corrected-credit-repay-02"},
+    )
+    assert overpayment.status_code == 422
+    assert overpayment.json()["detail"]["outstanding_minor"] == 5000
+
+    date_change = client.post(
+        f"/businesses/{business_id}/financial-records/{record_id}/adjustments",
+        json={
+            "action": "correct",
+            "reason": "Attempt to move sale after repayment",
+            "record_type": "credit_sale",
+            "amount_minor": 80000,
+            "occurred_on": "2026-12-26",
+            "customer_reference": "Customer 17",
+            "category": "groceries",
+            "note": "Invalid chronology",
+        },
+        headers={"Idempotency-Key": "corrected-credit-date-01"},
+    )
+    assert date_change.status_code == 409
+
+    summary = client.get(
+        f"/businesses/{business_id}/financial-summary/period",
+        params={"start_date": "2026-12-26", "end_date": "2026-12-26"},
+    )
+    assert summary.status_code == 200
+    assert summary.json()["credit_sales_minor"] == 0
+    assert summary.json()["repayments_received_minor"] == 0
+    assert summary.json()["outstanding_customer_credit_minor"] == 5000
+
+
 def test_period_summary_rejects_reversed_dates(api):
     client, _engine, business_id = api
     response = client.get(
