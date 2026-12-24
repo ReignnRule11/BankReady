@@ -27,10 +27,14 @@ def require_business_access(
             {"subject": authenticated_user_subject},
         )
 
-    membership = session.query(BusinessMembership).filter_by(
-        business_id=business_id,
-        user_subject=authenticated_user_subject,
-    ).one_or_none()
+    membership = (
+        session.query(BusinessMembership)
+        .filter_by(
+            business_id=business_id,
+            user_subject=authenticated_user_subject,
+        )
+        .one_or_none()
+    )
 
     if membership is None:
         # Avoid disclosing whether a business exists to a non-member.
