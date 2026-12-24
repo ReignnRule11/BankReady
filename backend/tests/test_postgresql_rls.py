@@ -26,6 +26,7 @@ def test_rls_isolates_tenants_and_enforces_insert_only_writes():
     business_b_id = uuid.uuid4()
     credit_a_id = uuid.uuid4()
     credit_b_id = uuid.uuid4()
+    new_business_id = uuid.uuid4()
 
     try:
         with Session(admin_engine) as session, session.begin():
@@ -199,7 +200,6 @@ def test_rls_isolates_tenants_and_enforces_insert_only_writes():
 
         # A newly authenticated subject can bootstrap only a business it created,
         # and can attach itself only as that business's first owner.
-        new_business_id = uuid.uuid4()
         with Session(app_engine) as session, session.begin():
             session.execute(
                 text("SELECT set_config('app.user_subject', :subject, true)"),
