@@ -11,7 +11,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db import get_session
-from app.models import AuditEvent, Business, BusinessMembership, CreditRepayment, FinancialRecord
+from app.models import (
+    AuditEvent,
+    Business,
+    BusinessMembership,
+    CreditRepayment,
+    FinancialRecord,
+    FinancialRecordAdjustment,
+)
 from app.security.authentication import AuthenticatedUser, get_current_user
 from app.security.authorization import require_business_access
 
@@ -44,6 +51,27 @@ class FinancialRecordInput(BaseModel):
     customer_reference: str | None = Field(default=None, max_length=120)
     category: str | None = Field(default=None, max_length=80)
     note: str | None = Field(default=None, max_length=500)
+
+
+class FinancialRecordAdjustmentInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal["correct", "void"]
+    reason: str = Field(min_length=3, max_length=500)
+    record_type: Literal["cash_sale", "credit_sale", "expense"] | None = None
+    amount_minor: int | None = Field(default=None, gt=0, le=MAX_AMOUNT_MINOR)
+    occurred_on: date | None = None
+    customer_reference: str | None = Field(default=None, max_length=120)
+    category: str | None = Field(default=None, max_length=80)
+    note: str | None = Field(default=None, max_length=500)
+
+    @field_validator("reason")
+    @classmethod
+    def normalise_reason(cls, value: str) -> str:
+        cleaned = " ".join(value.split())
+        if len(cleaned) < 3:
+            raise ValueError("A meaningful correction reason is required")
+        return cleaned
 
 
 class CreditRepaymentInput(BaseModel):
@@ -87,6 +115,87 @@ def _repayment_response(repayment: CreditRepayment, *, replayed: bool = False) -
         "created_at": repayment.created_at.isoformat() if repayment.created_at else None,
         "replayed": replayed,
     }
+
+
+def _latest_adjustments(
+    session: Session, *, business_id: uuid.UUID, record_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, FinancialRecordAdjustment]:
+    if not record_ids:
+        return {}
+    rows = session.scalars(
+        select(FinancialRecordAdjustment)
+        .where(
+            FinancialRecordAdjustment.business_id == business_id,
+            FinancialRecordAdjustment.financial_record_id.in_(record_ids),
+        )
+        .order_by(
+            FinancialRecordAdjustment.financial_record_id,
+            FinancialRecordAdjustment.revision_number.desc(),
+        )
+    ).all()
+    latest: dict[uuid.UUID, FinancialRecordAdjustment] = {}
+    for row in rows:
+        latest.setdefault(row.financial_record_id, row)
+    return latest
+
+
+def _effective_values(
+    record: FinancialRecord, adjustment: FinancialRecordAdjustment | None
+) -> dict[str, object]:
+    if adjustment is None:
+        return {
+            "record_type": record.record_type,
+            "amount_minor": record.amount_minor,
+            "occurred_on": record.occurred_on,
+            "customer_reference": record.customer_reference,
+            "category": record.category,
+            "note": record.note,
+            "status": "active",
+        }
+    if adjustment.action == "void":
+        return {
+            "record_type": record.record_type,
+            "amount_minor": record.amount_minor,
+            "occurred_on": record.occurred_on,
+            "customer_reference": record.customer_reference,
+            "category": record.category,
+            "note": record.note,
+            "status": "void",
+        }
+    return {
+        "record_type": adjustment.replacement_record_type,
+        "amount_minor": adjustment.replacement_amount_minor,
+        "occurred_on": adjustment.replacement_occurred_on,
+        "customer_reference": adjustment.replacement_customer_reference,
+        "category": adjustment.replacement_category,
+        "note": adjustment.replacement_note,
+        "status": "corrected",
+    }
+
+
+def _effective_record_response(
+    record: FinancialRecord, adjustment: FinancialRecordAdjustment | None
+) -> dict[str, object]:
+    original = _record_response(record)
+    effective = _effective_values(record, adjustment)
+    original["original"] = {
+        "record_type": record.record_type,
+        "amount_minor": record.amount_minor,
+        "occurred_on": record.occurred_on.isoformat(),
+        "customer_reference": record.customer_reference,
+        "category": record.category,
+        "note": record.note,
+    }
+    original.update(
+        {
+            **effective,
+            "occurred_on": effective["occurred_on"].isoformat(),
+            "adjustment_id": str(adjustment.id) if adjustment else None,
+            "adjustment_reason": adjustment.reason if adjustment else None,
+            "revision_number": adjustment.revision_number if adjustment else 0,
+        }
+    )
+    return original
 
 
 def _write_audit_event(
@@ -320,6 +429,179 @@ def create_app() -> FastAPI:
             raise
         return response_data
 
+    @application.post(
+        "/businesses/{business_id}/financial-records/{record_id}/adjustments",
+        tags=["financial records"],
+        status_code=status.HTTP_201_CREATED,
+    )
+    def adjust_financial_record(
+        business_id: uuid.UUID,
+        record_id: uuid.UUID,
+        payload: FinancialRecordAdjustmentInput,
+        request: Request,
+        current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+        session: Annotated[Session, Depends(get_session)],
+        idempotency_key: Annotated[
+            str, Header(alias="Idempotency-Key", min_length=8, max_length=100)
+        ],
+    ) -> dict[str, object]:
+        """Append a correction or void without mutating the source financial event."""
+        require_business_access(
+            session,
+            business_id=business_id,
+            authenticated_user_subject=current_user.subject,
+            allowed_roles=WRITER_ROLES,
+        )
+        fingerprint = _fingerprint(payload)
+        replay = session.scalar(
+            select(FinancialRecordAdjustment).where(
+                FinancialRecordAdjustment.business_id == business_id,
+                FinancialRecordAdjustment.actor_subject == current_user.subject,
+                FinancialRecordAdjustment.idempotency_key == idempotency_key,
+            )
+        )
+        if replay is not None:
+            if (
+                replay.financial_record_id != record_id
+                or replay.request_fingerprint != fingerprint
+            ):
+                raise HTTPException(
+                    status_code=409, detail="Idempotency key was already used for another request"
+                )
+            return {
+                "id": str(replay.id),
+                "financial_record_id": str(record_id),
+                "action": replay.action,
+                "revision_number": replay.revision_number,
+                "replayed": True,
+            }
+
+        record = session.scalar(
+            select(FinancialRecord)
+            .where(
+                FinancialRecord.id == record_id,
+                FinancialRecord.business_id == business_id,
+            )
+            .with_for_update()
+        )
+        if record is None:
+            raise HTTPException(status_code=404, detail="Financial record not found")
+
+        previous = session.scalar(
+            select(FinancialRecordAdjustment)
+            .where(
+                FinancialRecordAdjustment.business_id == business_id,
+                FinancialRecordAdjustment.financial_record_id == record_id,
+            )
+            .order_by(FinancialRecordAdjustment.revision_number.desc())
+            .limit(1)
+        )
+        if previous is not None and previous.action == "void":
+            raise HTTPException(status_code=409, detail="A voided record cannot be adjusted again")
+
+        paid_minor = int(
+            session.scalar(
+                select(func.coalesce(func.sum(CreditRepayment.amount_minor), 0)).where(
+                    CreditRepayment.business_id == business_id,
+                    CreditRepayment.credit_record_id == record_id,
+                )
+            )
+            or 0
+        )
+        replacement = None
+        if payload.action == "correct":
+            if (
+                payload.record_type is None
+                or payload.amount_minor is None
+                or payload.occurred_on is None
+            ):
+                raise HTTPException(
+                    status_code=422,
+                    detail="A correction must provide record_type, amount_minor and occurred_on",
+                )
+            if payload.record_type != record.record_type and paid_minor:
+                raise HTTPException(
+                    status_code=409,
+                    detail="A credit sale with repayments cannot change record type",
+                )
+            if record.record_type == "credit_sale" and payload.record_type != "credit_sale" and paid_minor:
+                raise HTTPException(
+                    status_code=409,
+                    detail="A credit sale with repayments cannot change record type",
+                )
+            if payload.record_type == "credit_sale" and payload.amount_minor < paid_minor:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Corrected credit-sale amount cannot be below repayments already received",
+                )
+            replacement = {
+                "record_type": payload.record_type,
+                "amount_minor": payload.amount_minor,
+                "occurred_on": payload.occurred_on,
+                "customer_reference": payload.customer_reference,
+                "category": payload.category,
+                "note": payload.note,
+            }
+        elif paid_minor:
+            raise HTTPException(
+                status_code=409,
+                detail="A credit sale with repayments cannot be voided; resolve repayments first",
+            )
+
+        revision_number = (previous.revision_number if previous else 0) + 1
+        adjustment = FinancialRecordAdjustment(
+            business_id=business_id,
+            financial_record_id=record_id,
+            revision_number=revision_number,
+            action=payload.action,
+            reason=payload.reason,
+            actor_subject=current_user.subject,
+            idempotency_key=idempotency_key,
+            request_fingerprint=fingerprint,
+            **(
+                {
+                    "replacement_record_type": replacement["record_type"],
+                    "replacement_amount_minor": replacement["amount_minor"],
+                    "replacement_occurred_on": replacement["occurred_on"],
+                    "replacement_customer_reference": replacement["customer_reference"],
+                    "replacement_category": replacement["category"],
+                    "replacement_note": replacement["note"],
+                }
+                if replacement
+                else {}
+            ),
+        )
+        try:
+            session.add(adjustment)
+            session.flush()
+            _write_audit_event(
+                session,
+                business_id=business_id,
+                actor=current_user.subject,
+                action=f"financial_record.{payload.action}d",
+                target_type="financial_record",
+                target_id=record_id,
+                request_id=request.headers.get("X-Request-ID", "")[:100] or None,
+            )
+            session.flush()
+            response = {
+                "id": str(adjustment.id),
+                "financial_record_id": str(record_id),
+                "action": adjustment.action,
+                "revision_number": adjustment.revision_number,
+                "replayed": False,
+            }
+            session.commit()
+            return response
+        except IntegrityError as exc:
+            session.rollback()
+            raise HTTPException(
+                status_code=409, detail="Conflicting financial-record adjustment"
+            ) from exc
+        except Exception:
+            session.rollback()
+            raise
+
     @application.get("/businesses/{business_id}/financial-records", tags=["financial records"])
     def list_financial_records(
         business_id: uuid.UUID,
@@ -339,7 +621,15 @@ def create_app() -> FastAPI:
             .order_by(FinancialRecord.occurred_on.desc(), FinancialRecord.created_at.desc())
             .limit(limit)
         ).all()
-        return {"items": [_record_response(item) for item in records], "count": len(records)}
+        adjustments = _latest_adjustments(
+            session, business_id=business_id, record_ids=[item.id for item in records]
+        )
+        return {
+            "items": [
+                _effective_record_response(item, adjustments.get(item.id)) for item in records
+            ],
+            "count": len(records),
+        }
 
     @application.post(
         "/businesses/{business_id}/credit-sales/{credit_record_id}/repayments",
@@ -461,9 +751,23 @@ def create_app() -> FastAPI:
         repayments = session.scalars(
             select(CreditRepayment).where(CreditRepayment.business_id == business_id)
         ).all()
-        cash_sales = sum(r.amount_minor for r in records if r.record_type == "cash_sale")
-        credit_sales = sum(r.amount_minor for r in records if r.record_type == "credit_sale")
-        expenses = sum(r.amount_minor for r in records if r.record_type == "expense")
+        adjustments = _latest_adjustments(
+            session, business_id=business_id, record_ids=[item.id for item in records]
+        )
+        active_values = [
+            _effective_values(record, adjustments.get(record.id))
+            for record in records
+            if adjustments.get(record.id) is None or adjustments[record.id].action != "void"
+        ]
+        cash_sales = sum(
+            int(item["amount_minor"]) for item in active_values if item["record_type"] == "cash_sale"
+        )
+        credit_sales = sum(
+            int(item["amount_minor"]) for item in active_values if item["record_type"] == "credit_sale"
+        )
+        expenses = sum(
+            int(item["amount_minor"]) for item in active_values if item["record_type"] == "expense"
+        )
         repayments_received = sum(r.amount_minor for r in repayments)
         return {
             "business_id": str(business_id),
@@ -476,6 +780,8 @@ def create_app() -> FastAPI:
             "cash_received_minor": cash_sales + repayments_received,
             "outstanding_customer_credit_minor": credit_sales - repayments_received,
             "source_record_count": len(records),
+            "active_record_count": len(active_values),
+            "voided_record_count": len(records) - len(active_values),
             "repayment_count": len(repayments),
         }
 
