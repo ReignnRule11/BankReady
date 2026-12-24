@@ -20,7 +20,10 @@ Collect only data needed for a defined feature. Avoid identity data unless a val
 - Resolve business membership server-side from authenticated identity.
 - Authorise every object read, write, update, export, and delete.
 - Scope database queries by verified business context.
-- Add row-level security where supported and tested.
+- Set transaction-local tenant context only from the verified Clerk subject.
+- RLS permits business bootstrap only when `created_by` equals that subject; the same subject may insert exactly its initial `owner` membership only for that newly created business.
+- Membership INSERT does not permit self-enrolment into an existing business; membership invitation and role administration require a separate privileged workflow.
+- Run row-level security tests on PostgreSQL using a non-owner, non-BYPASSRLS application role.
 - Test two businesses with guessed or manipulated object IDs.
 
 ### Account compromise
@@ -94,6 +97,7 @@ Define retention periods before collecting real documents. Deletion must account
 ## 6. Release-blocking security tests
 
 - Unauthenticated requests cannot access private business data.
+- A verified user can create a business and atomically become its first owner; another subject cannot claim that business or self-enrol into an existing tenant.
 - Business A cannot read, update, delete, export, or download Business B resources.
 - A viewer cannot perform owner/bookkeeper write actions.
 - Forged business IDs and document IDs do not bypass authorisation.

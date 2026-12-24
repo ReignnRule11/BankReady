@@ -19,13 +19,13 @@ Exit gate: evidence-backed problem definition, agreed target user, prioritised r
 - [x] Add migrations and database schema.
 - [x] Implement Clerk authentication and business membership authorisation.
 - [x] Add tenant RLS policies and an audit-event foundation.
-- [ ] Run PostgreSQL RLS isolation tests with separate application/admin roles.
+- [x] Run PostgreSQL RLS isolation tests with separate application/admin roles.
 - [ ] Add production observability, backup and restore validation.
 
 Exit gate: CI passes; unauthorised and cross-business access tests pass on PostgreSQL, not only SQLite.
 
 ## Phase 2 — Ledger vertical slice
-- [ ] Create business profile and safe owner provisioning.
+- [x] Create business profile and safe owner provisioning.
 - [x] Record cash sales, credit sales and expenses through authenticated API.
 - [x] Record customer credit repayments with outstanding-balance validation.
 - [x] Build deterministic lifetime financial summary endpoint.
