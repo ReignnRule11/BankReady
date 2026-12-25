@@ -306,3 +306,167 @@ def test_rls_isolates_tenants_and_enforces_insert_only_writes():
             )
         app_engine.dispose()
         admin_engine.dispose()
+
+
+
+def test_postgresql_api_reports_reconcile_corrections_voids_and_repayments():
+    """Exercise period summary and CSV through the restricted PostgreSQL app role."""
+    from fastapi.testclient import TestClient
+
+    from app.db import get_session
+    from app.main import create_app
+    from app.models import AuditEvent
+    from app.security.authentication import AuthenticatedUser, get_current_user
+
+    app_engine = create_engine(APP_URL, pool_pre_ping=True)
+    admin_engine = create_engine(ADMIN_URL, pool_pre_ping=True)
+    business_id = uuid.uuid4()
+    subject = "clerk_report_owner"
+
+    try:
+        with Session(admin_engine) as session, session.begin():
+            business = Business(
+                id=business_id,
+                name="PostgreSQL Reconciliation Shop",
+                currency="NGN",
+            )
+            session.add(business)
+            session.flush()
+            session.add(
+                BusinessMembership(
+                    business_id=business_id,
+                    user_subject=subject,
+                    role="owner",
+                )
+            )
+
+        application = create_app()
+
+        def authenticated_user():
+            return AuthenticatedUser(subject=subject, session_id="postgres-report-session")
+
+        def override_session():
+            with Session(app_engine) as session:
+                yield session
+
+        application.dependency_overrides[get_current_user] = authenticated_user
+        application.dependency_overrides[get_session] = override_session
+
+        def record_payload(
+            record_type: str,
+            amount_minor: int,
+            occurred_on: str,
+            note: str,
+        ) -> dict[str, object]:
+            return {
+                "record_type": record_type,
+                "amount_minor": amount_minor,
+                "currency_code": "NGN",
+                "occurred_on": occurred_on,
+                "customer_reference": "Customer 17",
+                "category": "groceries",
+                "note": note,
+            }
+
+        with TestClient(application) as client:
+            base_url = f"/businesses/{business_id}/financial-records"
+            cash = client.post(
+                base_url,
+                json=record_payload("cash_sale", 5000, "2026-12-23", "Original till total"),
+                headers={"Idempotency-Key": "pg-fixture-cash-01"},
+            )
+            credit = client.post(
+                base_url,
+                json=record_payload("credit_sale", 12000, "2026-12-24", "Customer credit"),
+                headers={"Idempotency-Key": "pg-fixture-credit-01"},
+            )
+            expense = client.post(
+                base_url,
+                json=record_payload("expense", 3000, "2026-12-24", "Duplicate expense"),
+                headers={"Idempotency-Key": "pg-fixture-expense-01"},
+            )
+            assert cash.status_code == credit.status_code == expense.status_code == 201
+
+            correction = client.post(
+                f"{base_url}/{cash.json()['id']}/adjustments",
+                json={
+                    "action": "correct",
+                    "reason": "Reconcile against till receipt",
+                    "record_type": "cash_sale",
+                    "amount_minor": 6000,
+                    "occurred_on": "2026-12-23",
+                    "customer_reference": "Customer 17",
+                    "category": "groceries",
+                    "note": "Corrected till total",
+                },
+                headers={"Idempotency-Key": "pg-fixture-cash-correction-01"},
+            )
+            void = client.post(
+                f"{base_url}/{expense.json()['id']}/adjustments",
+                json={"action": "void", "reason": "Duplicate entry"},
+                headers={"Idempotency-Key": "pg-fixture-expense-void-01"},
+            )
+            assert correction.status_code == void.status_code == 201
+
+            repayment = client.post(
+                f"/businesses/{business_id}/credit-sales/{credit.json()['id']}/repayments",
+                json={"amount_minor": 4000, "received_on": "2026-12-25"},
+                headers={"Idempotency-Key": "pg-fixture-repayment-01"},
+            )
+            assert repayment.status_code == 201
+
+            report = client.get(
+                f"/businesses/{business_id}/financial-summary/period",
+                params={"start_date": "2026-12-23", "end_date": "2026-12-25"},
+            )
+            assert report.status_code == 200
+            assert report.json() == {
+                "business_id": str(business_id),
+                "currency_code": "NGN",
+                "start_date": "2026-12-23",
+                "end_date": "2026-12-25",
+                "cash_sales_minor": 6000,
+                "credit_sales_minor": 12000,
+                "sales_total_minor": 18000,
+                "expenses_minor": 0,
+                "repayments_received_minor": 4000,
+                "cash_received_minor": 10000,
+                "outstanding_customer_credit_minor": 8000,
+                "source_record_count": 2,
+                "repayment_count": 1,
+                "balance_as_of": "2026-12-25",
+            }
+
+            export = client.get(
+                f"/businesses/{business_id}/financial-records/export.csv",
+                params={"start_date": "2026-12-23", "end_date": "2026-12-25"},
+            )
+            assert export.status_code == 200
+            csv_text = export.content.decode("utf-8-sig")
+            assert "6000" in csv_text
+            assert "12000" in csv_text
+            assert "4000" in csv_text
+            assert "Corrected till total" in csv_text
+            assert "Duplicate entry" not in csv_text
+            assert "3000" not in csv_text
+            assert "credit_repayment" in csv_text
+
+            # The same runtime role must not see this tenant without its subject context.
+            unauthorised = client.get(
+                f"/businesses/{business_id}/financial-summary/period",
+                params={"start_date": "2026-12-23", "end_date": "2026-12-25"},
+                headers={},
+            )
+            assert unauthorised.status_code in {401, 403}
+
+        with Session(admin_engine) as session:
+            audit_count = session.query(AuditEvent).filter_by(business_id=business_id).count()
+            assert audit_count == 6
+    finally:
+        with admin_engine.begin() as connection:
+            connection.execute(
+                text("DELETE FROM businesses WHERE id = :business_id"),
+                {"business_id": business_id},
+            )
+        app_engine.dispose()
+        admin_engine.dispose()
