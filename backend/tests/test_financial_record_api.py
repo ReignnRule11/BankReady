@@ -657,3 +657,38 @@ def test_hand_worked_report_reconciles_corrections_voids_and_repayments(api):
     assert "Duplicate entry" not in csv_text
     assert "3000" not in csv_text
     assert "credit_repayment" in csv_text
+
+
+def test_financial_record_cursor_pages_are_stable_without_duplicates(api):
+    client, _engine, business_id = api
+    base_url = f"/businesses/{business_id}/financial-records"
+    for index in range(5):
+        response = client.post(
+            base_url,
+            json=sale_payload(
+                record_type="cash_sale", amount_minor=1000 + index, occurred_on="2026-12-24"
+            ),
+            headers={"Idempotency-Key": f"cursor-page-{index:02d}"},
+        )
+        assert response.status_code == 201
+
+    first = client.get(base_url, params={"limit": 2})
+    assert first.status_code == 200
+    assert first.json()["count"] == 2
+    assert first.json()["next_cursor"]
+    second = client.get(base_url, params={"limit": 2, "cursor": first.json()["next_cursor"]})
+    assert second.status_code == 200
+    third = client.get(base_url, params={"limit": 2, "cursor": second.json()["next_cursor"]})
+    assert third.status_code == 200
+    ids = [item["id"] for page in (first, second, third) for item in page.json()["items"]]
+    assert len(ids) == 5
+    assert len(set(ids)) == 5
+    assert third.json()["next_cursor"] is None
+
+
+def test_financial_record_cursor_rejects_malformed_values(api):
+    client, _engine, business_id = api
+    response = client.get(
+        f"/businesses/{business_id}/financial-records", params={"cursor": "not-a-valid-cursor"}
+    )
+    assert response.status_code == 422

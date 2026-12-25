@@ -1,3 +1,5 @@
+import base64
+import binascii
 import csv
 import hashlib
 import io
@@ -9,7 +11,7 @@ from typing import Annotated, Literal
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import func, select, text
+from sqlalchemy import and_, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -99,6 +101,56 @@ def _lock_financial_record(
             text("SELECT pg_advisory_xact_lock(hashtextextended(:lock_key, 0))"),
             {"lock_key": f"bankready:financial-record:{business_id}:{record_id}"},
         )
+
+
+HISTORY_BATCH_SIZE = 500
+
+
+def _encode_record_cursor(record: FinancialRecord) -> str:
+    value = f"{record.occurred_on.isoformat()}~{record.id}"
+    return base64.urlsafe_b64encode(value.encode("ascii")).decode("ascii").rstrip("=")
+
+
+def _decode_record_cursor(value: str) -> tuple[date, uuid.UUID]:
+    try:
+        padded = value + ("=" * (-len(value) % 4))
+        decoded = base64.urlsafe_b64decode(padded.encode("ascii")).decode("ascii")
+        date_value, record_id = decoded.split("~", 1)
+        return date.fromisoformat(date_value), uuid.UUID(record_id)
+    except (ValueError, UnicodeDecodeError, binascii.Error) as exc:
+        raise HTTPException(status_code=422, detail="Invalid financial-record cursor") from exc
+
+
+def _iter_record_batches(session: Session, *, business_id: uuid.UUID):
+    """Yield bounded, keyset-paged source-record batches in stable UUID order."""
+    last_id: uuid.UUID | None = None
+    while True:
+        statement = select(FinancialRecord).where(FinancialRecord.business_id == business_id)
+        if last_id is not None:
+            statement = statement.where(FinancialRecord.id > last_id)
+        batch = session.scalars(
+            statement.order_by(FinancialRecord.id.asc()).limit(HISTORY_BATCH_SIZE)
+        ).all()
+        if not batch:
+            break
+        yield batch
+        last_id = batch[-1].id
+
+
+def _iter_repayment_batches(session: Session, *, business_id: uuid.UUID):
+    """Yield bounded, keyset-paged repayment batches in stable UUID order."""
+    last_id: uuid.UUID | None = None
+    while True:
+        statement = select(CreditRepayment).where(CreditRepayment.business_id == business_id)
+        if last_id is not None:
+            statement = statement.where(CreditRepayment.id > last_id)
+        batch = session.scalars(
+            statement.order_by(CreditRepayment.id.asc()).limit(HISTORY_BATCH_SIZE)
+        ).all()
+        if not batch:
+            break
+        yield batch
+        last_id = batch[-1].id
 
 
 def _record_response(record: FinancialRecord, *, replayed: bool = False) -> dict[str, object]:
@@ -674,27 +726,40 @@ def create_app() -> FastAPI:
         current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
         session: Annotated[Session, Depends(get_session)],
         limit: int = 100,
+        cursor: str | None = None,
     ) -> dict[str, object]:
-        """List the most recent financial events for an authorised business."""
+        """List a stable page of ledger events; pass next_cursor to continue."""
         require_business_access(
             session, business_id=business_id, authenticated_user_subject=current_user.subject
         )
         if limit < 1 or limit > 200:
             raise HTTPException(status_code=422, detail="limit must be between 1 and 200")
+        statement = select(FinancialRecord).where(FinancialRecord.business_id == business_id)
+        if cursor:
+            cursor_date, cursor_id = _decode_record_cursor(cursor)
+            statement = statement.where(
+                or_(
+                    FinancialRecord.occurred_on < cursor_date,
+                    and_(
+                        FinancialRecord.occurred_on == cursor_date,
+                        FinancialRecord.id < cursor_id,
+                    ),
+                )
+            )
         records = session.scalars(
-            select(FinancialRecord)
-            .where(FinancialRecord.business_id == business_id)
-            .order_by(FinancialRecord.occurred_on.desc(), FinancialRecord.created_at.desc())
-            .limit(limit)
+            statement.order_by(FinancialRecord.occurred_on.desc(), FinancialRecord.id.desc()).limit(
+                limit + 1
+            )
         ).all()
+        has_more = len(records) > limit
+        page = records[:limit]
         adjustments = _latest_adjustments(
-            session, business_id=business_id, record_ids=[item.id for item in records]
+            session, business_id=business_id, record_ids=[item.id for item in page]
         )
         return {
-            "items": [
-                _effective_record_response(item, adjustments.get(item.id)) for item in records
-            ],
-            "count": len(records),
+            "items": [_effective_record_response(item, adjustments.get(item.id)) for item in page],
+            "count": len(page),
+            "next_cursor": _encode_record_cursor(page[-1]) if has_more and page else None,
         }
 
     @application.post(
@@ -829,37 +894,35 @@ def create_app() -> FastAPI:
         require_business_access(
             session, business_id=business_id, authenticated_user_subject=current_user.subject
         )
-        records = session.scalars(
-            select(FinancialRecord).where(FinancialRecord.business_id == business_id)
-        ).all()
-        repayments = session.scalars(
-            select(CreditRepayment).where(CreditRepayment.business_id == business_id)
-        ).all()
-        adjustments = _latest_adjustments(
-            session, business_id=business_id, record_ids=[item.id for item in records]
-        )
-        active_values = [
-            _effective_values(record, adjustments.get(record.id))
-            for record in records
-            if adjustments.get(record.id) is None or adjustments[record.id].action != "void"
-        ]
-        cash_sales = sum(
-            int(item["amount_minor"])
-            for item in active_values
-            if item["record_type"] == "cash_sale"
-        )
-        credit_sales = sum(
-            int(item["amount_minor"])
-            for item in active_values
-            if item["record_type"] == "credit_sale"
-        )
-        expenses = sum(
-            int(item["amount_minor"]) for item in active_values if item["record_type"] == "expense"
-        )
-        repayments_received = sum(r.amount_minor for r in repayments)
+        cash_sales = credit_sales = expenses = 0
+        source_count = active_count = voided_count = 0
+        currency_codes: set[str] = set()
+        for batch in _iter_record_batches(session, business_id=business_id):
+            adjustments = _latest_adjustments(
+                session, business_id=business_id, record_ids=[item.id for item in batch]
+            )
+            for record in batch:
+                source_count += 1
+                currency_codes.add(record.currency_code)
+                effective = _effective_values(record, adjustments.get(record.id))
+                if effective["status"] == "void":
+                    voided_count += 1
+                    continue
+                active_count += 1
+                amount = int(effective["amount_minor"])
+                if effective["record_type"] == "cash_sale":
+                    cash_sales += amount
+                elif effective["record_type"] == "credit_sale":
+                    credit_sales += amount
+                elif effective["record_type"] == "expense":
+                    expenses += amount
+        repayments_received = repayment_count = 0
+        for batch in _iter_repayment_batches(session, business_id=business_id):
+            repayment_count += len(batch)
+            repayments_received += sum(item.amount_minor for item in batch)
         return {
             "business_id": str(business_id),
-            "currency_code": records[0].currency_code if records else None,
+            "currency_code": next(iter(currency_codes)) if len(currency_codes) == 1 else None,
             "cash_sales_minor": cash_sales,
             "credit_sales_minor": credit_sales,
             "sales_total_minor": cash_sales + credit_sales,
@@ -867,10 +930,10 @@ def create_app() -> FastAPI:
             "repayments_received_minor": repayments_received,
             "cash_received_minor": cash_sales + repayments_received,
             "outstanding_customer_credit_minor": credit_sales - repayments_received,
-            "source_record_count": len(records),
-            "active_record_count": len(active_values),
-            "voided_record_count": len(records) - len(active_values),
-            "repayment_count": len(repayments),
+            "source_record_count": source_count,
+            "active_record_count": active_count,
+            "voided_record_count": voided_count,
+            "repayment_count": repayment_count,
         }
 
     @application.get(
@@ -891,69 +954,51 @@ def create_app() -> FastAPI:
         if start_date and end_date and start_date > end_date:
             raise HTTPException(status_code=422, detail="start_date must not be after end_date")
 
-        # Corrections can change the effective date, so filter dates after
-        # resolving the latest adjustment rather than filtering source rows in SQL.
-        records = session.scalars(
-            select(FinancialRecord).where(FinancialRecord.business_id == business_id)
-        ).all()
-        adjustments = _latest_adjustments(
-            session, business_id=business_id, record_ids=[item.id for item in records]
-        )
-        repayments = session.scalars(
-            select(CreditRepayment).where(
-                CreditRepayment.business_id == business_id,
-                CreditRepayment.received_on <= end_date if end_date else True,
+        # Resolve corrections in bounded record batches before applying date filters:
+        # a correction may move an event into or out of the requested period.
+        cash_sales = credit_sales = expenses = 0
+        period_record_count = 0
+        credit_balance = 0
+        currencies: set[str] = set()
+        for batch in _iter_record_batches(session, business_id=business_id):
+            adjustments = _latest_adjustments(
+                session, business_id=business_id, record_ids=[item.id for item in batch]
             )
-        ).all()
+            for record in batch:
+                currencies.add(record.currency_code)
+                effective = _effective_values(record, adjustments.get(record.id))
+                event_date = effective["occurred_on"]
+                if effective["status"] == "void":
+                    continue
+                amount = int(effective["amount_minor"])
+                if end_date is None or event_date <= end_date:
+                    if effective["record_type"] == "credit_sale":
+                        credit_balance += amount
+                if (start_date is None or event_date >= start_date) and (
+                    end_date is None or event_date <= end_date
+                ):
+                    period_record_count += 1
+                    if effective["record_type"] == "cash_sale":
+                        cash_sales += amount
+                    elif effective["record_type"] == "credit_sale":
+                        credit_sales += amount
+                    elif effective["record_type"] == "expense":
+                        expenses += amount
 
-        period_values = []
-        for record in records:
-            effective = _effective_values(record, adjustments.get(record.id))
-            event_date = effective["occurred_on"]
-            if (
-                effective["status"] != "void"
-                and (start_date is None or event_date >= start_date)
-                and (end_date is None or event_date <= end_date)
-            ):
-                period_values.append(effective)
+        period_repayments_minor = 0
+        period_repayment_count = 0
+        all_repayments_as_of = 0
+        for batch in _iter_repayment_batches(session, business_id=business_id):
+            for repayment in batch:
+                if end_date is None or repayment.received_on <= end_date:
+                    all_repayments_as_of += repayment.amount_minor
+                if (start_date is None or repayment.received_on >= start_date) and (
+                    end_date is None or repayment.received_on <= end_date
+                ):
+                    period_repayments_minor += repayment.amount_minor
+                    period_repayment_count += 1
+        credit_balance -= all_repayments_as_of
 
-        period_repayments = [
-            item
-            for item in repayments
-            if (start_date is None or item.received_on >= start_date)
-            and (end_date is None or item.received_on <= end_date)
-        ]
-        cash_sales = sum(
-            int(item["amount_minor"])
-            for item in period_values
-            if item["record_type"] == "cash_sale"
-        )
-        credit_sales = sum(
-            int(item["amount_minor"])
-            for item in period_values
-            if item["record_type"] == "credit_sale"
-        )
-        expenses = sum(
-            int(item["amount_minor"]) for item in period_values if item["record_type"] == "expense"
-        )
-        period_repayments_minor = sum(item.amount_minor for item in period_repayments)
-
-        as_of_values = [
-            _effective_values(record, adjustments.get(record.id))
-            for record in records
-            if (
-                end_date is None
-                or _effective_values(record, adjustments.get(record.id))["occurred_on"] <= end_date
-            )
-            and _effective_values(record, adjustments.get(record.id))["status"] != "void"
-        ]
-        credit_balance = sum(
-            int(item["amount_minor"])
-            for item in as_of_values
-            if item["record_type"] == "credit_sale"
-        ) - sum(item.amount_minor for item in repayments)
-
-        currencies = {record.currency_code for record in records}
         return {
             "business_id": str(business_id),
             "currency_code": next(iter(currencies)) if len(currencies) == 1 else None,
@@ -966,8 +1011,8 @@ def create_app() -> FastAPI:
             "repayments_received_minor": period_repayments_minor,
             "cash_received_minor": cash_sales + period_repayments_minor,
             "outstanding_customer_credit_minor": credit_balance,
-            "source_record_count": len(period_values),
-            "repayment_count": len(period_repayments),
+            "source_record_count": period_record_count,
+            "repayment_count": period_repayment_count,
             "balance_as_of": end_date.isoformat() if end_date else "latest recorded activity",
         }
 
@@ -988,16 +1033,6 @@ def create_app() -> FastAPI:
         )
         if start_date and end_date and start_date > end_date:
             raise HTTPException(status_code=422, detail="start_date must not be after end_date")
-
-        records = session.scalars(
-            select(FinancialRecord).where(FinancialRecord.business_id == business_id)
-        ).all()
-        adjustments = _latest_adjustments(
-            session, business_id=business_id, record_ids=[item.id for item in records]
-        )
-        repayments = session.scalars(
-            select(CreditRepayment).where(CreditRepayment.business_id == business_id)
-        ).all()
 
         output = io.StringIO(newline="")
         writer = csv.writer(output)
@@ -1026,49 +1061,54 @@ def create_app() -> FastAPI:
             return text_value
 
         rows = []
-        for record in records:
-            adjustment = adjustments.get(record.id)
-            effective = _effective_values(record, adjustment)
-            event_date = effective["occurred_on"]
-            if effective["status"] == "void":
-                continue
-            if start_date and event_date < start_date:
-                continue
-            if end_date and event_date > end_date:
-                continue
-            rows.append(
-                (
-                    event_date.isoformat(),
-                    str(effective["record_type"]),
-                    int(effective["amount_minor"]),
-                    record.currency_code,
-                    "",
-                    effective["customer_reference"],
-                    effective["category"],
-                    effective["note"],
-                    effective["status"],
-                    adjustment.reason if adjustment else "",
-                )
+        for batch in _iter_record_batches(session, business_id=business_id):
+            adjustments = _latest_adjustments(
+                session, business_id=business_id, record_ids=[item.id for item in batch]
             )
-        for repayment in repayments:
-            if start_date and repayment.received_on < start_date:
-                continue
-            if end_date and repayment.received_on > end_date:
-                continue
-            rows.append(
-                (
-                    repayment.received_on.isoformat(),
-                    "credit_repayment",
-                    repayment.amount_minor,
-                    repayment.currency_code,
-                    str(repayment.credit_record_id),
-                    "",
-                    "",
-                    repayment.note,
-                    "posted",
-                    "",
+            for record in batch:
+                adjustment = adjustments.get(record.id)
+                effective = _effective_values(record, adjustment)
+                event_date = effective["occurred_on"]
+                if effective["status"] == "void":
+                    continue
+                if start_date and event_date < start_date:
+                    continue
+                if end_date and event_date > end_date:
+                    continue
+                rows.append(
+                    (
+                        event_date.isoformat(),
+                        str(effective["record_type"]),
+                        int(effective["amount_minor"]),
+                        record.currency_code,
+                        "",
+                        effective["customer_reference"],
+                        effective["category"],
+                        effective["note"],
+                        effective["status"],
+                        adjustment.reason if adjustment else "",
+                    )
                 )
-            )
+        for batch in _iter_repayment_batches(session, business_id=business_id):
+            for repayment in batch:
+                if start_date and repayment.received_on < start_date:
+                    continue
+                if end_date and repayment.received_on > end_date:
+                    continue
+                rows.append(
+                    (
+                        repayment.received_on.isoformat(),
+                        "credit_repayment",
+                        repayment.amount_minor,
+                        repayment.currency_code,
+                        str(repayment.credit_record_id),
+                        "",
+                        "",
+                        repayment.note,
+                        "posted",
+                        "",
+                    )
+                )
         rows.sort(key=lambda row: (row[0], row[1], row[4]))
         for row in rows:
             writer.writerow([safe_cell(value) for value in row])
