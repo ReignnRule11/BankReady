@@ -469,7 +469,6 @@ def test_postgresql_api_reports_reconcile_corrections_voids_and_repayments():
         admin_engine.dispose()
 
 
-
 def test_postgresql_bounded_history_batches_and_cursor_pages_reconcile():
     """Exercise pagination and multi-batch reports through the restricted app role."""
     app_engine = create_engine(APP_URL, pool_pre_ping=True)
