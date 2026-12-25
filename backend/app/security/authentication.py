@@ -54,14 +54,21 @@ def verify_clerk_token(token: str) -> AuthenticatedUser:
 
 
 def authorized_party_is_invalid(authorized_party: object) -> bool:
-    """Reject azp claims unless they match an explicitly configured origin."""
-    if authorized_party is None:
-        return False
+    """Require a configured, matching azp claim in production."""
     allowed = {
         origin.strip()
         for origin in os.getenv("CLERK_AUTHORIZED_PARTIES", "").split(",")
         if origin.strip()
     }
+    production = os.getenv("APP_ENV", "development").strip().lower() == "production"
+    if production:
+        return (
+            not isinstance(authorized_party, str)
+            or not allowed
+            or authorized_party not in allowed
+        )
+    if authorized_party is None:
+        return False
     return not isinstance(authorized_party, str) or authorized_party not in allowed
 
 
