@@ -17,12 +17,12 @@ Exit gate: evidence-backed problem definition, agreed target user, prioritised r
 - [x] Add CI for formatting, linting, and unit tests.
 - [x] Define environment variable contract and example environment file.
 - [x] Add migrations and database schema.
-- [x] Implement Clerk authentication and business membership authorisation.
+- [x] Implement Clerk token verification and business membership authorisation (production Clerk configuration remains outstanding).
 - [x] Add tenant RLS policies and an audit-event foundation.
 - [x] Run PostgreSQL RLS isolation tests with separate application/admin roles.
 - [ ] Add production observability, backup and restore validation.
 
-Exit gate: CI passes; unauthorised and cross-business access tests pass on PostgreSQL, not only SQLite.
+Exit gate: CI passes; unauthorised and cross-business access tests pass on PostgreSQL, not only SQLite; production configuration is independently reviewed.
 
 ## Phase 2 — Ledger vertical slice
 - [x] Create business profile and safe owner provisioning.
@@ -34,6 +34,7 @@ Exit gate: CI passes; unauthorised and cross-business access tests pass on Postg
 - [x] Add date-bounded summaries and CSV export; post-merge CI passes.
 - [x] Add hand-worked reconciliation fixture for corrections, voids, repayments, period summary and CSV export (SQLite API test).
 - [x] Add PostgreSQL API-level reconciliation coverage using the restricted runtime role; post-merge CI passes.
+- [ ] Verify cursor pagination and bounded history processing with the merged change's post-merge CI run.
 - [ ] Manually verify the API-backed workflow on Android.
 
 Exit gate: pilot user completes a representative workflow on Android; calculations reconcile exactly; PostgreSQL tenant isolation and write permissions are verified.
@@ -75,8 +76,9 @@ P0 work protects correctness, privacy, and the primary user journey. Avoid prema
 
 ## Suggested next issues
 
-1. Manually verify the API-backed ledger workflow on Android, including cursor pagination, correction, void, repayment, period summary and CSV export.
-2. Validate workflows with SMEs and an accounting domain reviewer.
-3. Add streaming CSV response generation if pilot-scale exports demonstrate response-buffer memory pressure.
+1. Complete post-merge CI verification for bounded history processing, then manually verify the authenticated ledger workflow on Android.
+2. Conduct SME and accounting-domain discovery before defining readiness checklist requirements.
+3. Implement private document storage and evidence metadata only after the storage provider, access model, retention and upload threat controls are reviewed.
+4. Add streaming CSV response generation if measured pilot-scale exports demonstrate response-buffer memory pressure.
 
 Each issue needs an owner, acceptance criteria, test plan, and linked PR. Merge only after CI and review pass.
