@@ -467,3 +467,113 @@ def test_postgresql_api_reports_reconcile_corrections_voids_and_repayments():
             )
         app_engine.dispose()
         admin_engine.dispose()
+
+
+
+def test_postgresql_bounded_history_batches_and_cursor_pages_reconcile():
+    """Exercise pagination and multi-batch reports through the restricted app role."""
+    app_engine = create_engine(APP_URL, pool_pre_ping=True)
+    admin_engine = create_engine(ADMIN_URL, pool_pre_ping=True)
+    business_id = uuid.uuid4()
+    subject = "clerk_bounded_history_owner"
+    record_ids = [uuid.uuid4() for _ in range(501)]
+
+    try:
+        with Session(admin_engine) as session, session.begin():
+            session.add(
+                Business(
+                    id=business_id,
+                    name="PostgreSQL Bounded History Shop",
+                    currency="NGN",
+                )
+            )
+            session.flush()
+            session.add(
+                BusinessMembership(
+                    business_id=business_id,
+                    user_subject=subject,
+                    role="owner",
+                )
+            )
+            session.add_all(
+                [
+                    FinancialRecord(
+                        id=record_id,
+                        business_id=business_id,
+                        record_type="cash_sale",
+                        amount_minor=1,
+                        currency_code="NGN",
+                        occurred_on=date(2026, 12, 24),
+                        created_by=subject,
+                        idempotency_key=f"bounded-history-{index:04d}",
+                        request_fingerprint="e" * 64,
+                    )
+                    for index, record_id in enumerate(record_ids)
+                ]
+            )
+
+        application = create_app()
+        application.dependency_overrides[get_current_user] = lambda: AuthenticatedUser(
+            subject=subject, session_id="postgres-bounded-history-session"
+        )
+
+        def override_session():
+            with Session(app_engine) as session:
+                yield session
+
+        application.dependency_overrides[get_session] = override_session
+        with TestClient(application) as client:
+            base_url = f"/businesses/{business_id}/financial-records"
+            cursor = None
+            seen_ids = []
+            page_sizes = []
+            while True:
+                params = {"limit": 200}
+                if cursor:
+                    params["cursor"] = cursor
+                page = client.get(base_url, params=params)
+                assert page.status_code == 200, page.text
+                page_sizes.append(page.json()["count"])
+                seen_ids.extend(item["id"] for item in page.json()["items"])
+                cursor = page.json()["next_cursor"]
+                if cursor is None:
+                    break
+
+            assert page_sizes == [200, 200, 101]
+            assert len(seen_ids) == 501
+            assert len(set(seen_ids)) == 501
+
+            summary = client.get(f"/businesses/{business_id}/financial-summary")
+            assert summary.status_code == 200, summary.text
+            assert summary.json()["cash_sales_minor"] == 501
+            assert summary.json()["source_record_count"] == 501
+
+            period = client.get(
+                f"/businesses/{business_id}/financial-summary/period",
+                params={"start_date": "2026-12-24", "end_date": "2026-12-24"},
+            )
+            assert period.status_code == 200, period.text
+            assert period.json()["cash_sales_minor"] == 501
+            assert period.json()["source_record_count"] == 501
+
+            export = client.get(f"/businesses/{business_id}/financial-records/export.csv")
+            assert export.status_code == 200
+            assert len(export.content.decode("utf-8-sig").splitlines()) == 502
+
+        with Session(app_engine) as session, session.begin():
+            session.execute(
+                text("SELECT set_config('app.user_subject', :subject, true)"),
+                {"subject": "clerk_other_tenant"},
+            )
+            assert session.execute(
+                text("SELECT id FROM financial_records WHERE business_id = :business_id"),
+                {"business_id": business_id},
+            ).scalars().all() == []
+    finally:
+        with admin_engine.begin() as connection:
+            connection.execute(
+                text("DELETE FROM businesses WHERE id = :business_id"),
+                {"business_id": business_id},
+            )
+        app_engine.dispose()
+        admin_engine.dispose()
