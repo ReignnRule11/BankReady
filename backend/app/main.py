@@ -568,7 +568,8 @@ def create_app() -> FastAPI:
                     raise HTTPException(
                         status_code=409,
                         detail=(
-                            "Corrected credit-sale amount cannot be below repayments already received"
+                            "Corrected credit-sale amount cannot be below "
+                            "repayments already received"
                         ),
                     )
                 earliest_repayment = session.scalar(
@@ -581,7 +582,8 @@ def create_app() -> FastAPI:
                     raise HTTPException(
                         status_code=409,
                         detail=(
-                            "Corrected credit-sale date cannot be after a repayment already received"
+                            "Corrected credit-sale date cannot be after "
+                            "a repayment already received"
                         ),
                     )
             replacement = {
