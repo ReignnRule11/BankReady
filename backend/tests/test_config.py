@@ -32,7 +32,9 @@ def test_production_rejects_sqlite(monkeypatch):
 
 def test_production_accepts_postgresql_url(monkeypatch):
     monkeypatch.setenv("APP_ENV", "production")
-    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://bankready:secret@example.invalid/bankready")
+    monkeypatch.setenv(
+        "DATABASE_URL", "postgresql+psycopg://bankready:secret@example.invalid/bankready"
+    )
     assert get_database_url().startswith("postgresql+psycopg://")
 
 
