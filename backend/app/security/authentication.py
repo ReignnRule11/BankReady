@@ -62,7 +62,9 @@ def authorized_party_is_invalid(authorized_party: object) -> bool:
     }
     production = os.getenv("APP_ENV", "development").strip().lower() == "production"
     if production:
-        return not isinstance(authorized_party, str) or not allowed or authorized_party not in allowed
+        if not isinstance(authorized_party, str):
+            return True
+        return not allowed or authorized_party not in allowed
     if authorized_party is None:
         return False
     return not isinstance(authorized_party, str) or authorized_party not in allowed
