@@ -560,3 +560,99 @@ def test_csv_export_rejects_reversed_dates(api):
         params={"start_date": "2026-12-26", "end_date": "2026-12-24"},
     )
     assert response.status_code == 422
+
+def test_hand_worked_report_reconciles_corrections_voids_and_repayments(api):
+    client, _engine, business_id = api
+    base_url = f"/businesses/{business_id}/financial-records"
+
+    cash = client.post(
+        base_url,
+        json=sale_payload(
+            record_type="cash_sale",
+            amount_minor=5000,
+            occurred_on="2026-12-23",
+        ),
+        headers={"Idempotency-Key": "fixture-cash-sale-01"},
+    )
+    credit = client.post(
+        base_url,
+        json=sale_payload(
+            amount_minor=12000,
+            occurred_on="2026-12-24",
+        ),
+        headers={"Idempotency-Key": "fixture-credit-sale-01"},
+    )
+    expense = client.post(
+        base_url,
+        json=sale_payload(
+            record_type="expense",
+            amount_minor=3000,
+            occurred_on="2026-12-24",
+        ),
+        headers={"Idempotency-Key": "fixture-expense-01"},
+    )
+    assert cash.status_code == credit.status_code == expense.status_code == 201
+
+    corrected_cash = client.post(
+        f"{base_url}/{cash.json()['id']}/adjustments",
+        json={
+            "action": "correct",
+            "reason": "Reconcile against till receipt",
+            "record_type": "cash_sale",
+            "amount_minor": 6000,
+            "occurred_on": "2026-12-23",
+            "customer_reference": "Customer 17",
+            "category": "groceries",
+            "note": "Corrected till total",
+        },
+        headers={"Idempotency-Key": "fixture-cash-correction-01"},
+    )
+    voided_expense = client.post(
+        f"{base_url}/{expense.json()['id']}/adjustments",
+        json={"action": "void", "reason": "Duplicate entry"},
+        headers={"Idempotency-Key": "fixture-expense-void-01"},
+    )
+    assert corrected_cash.status_code == voided_expense.status_code == 201
+
+    repayment = client.post(
+        f"/businesses/{business_id}/credit-sales/{credit.json()['id']}/repayments",
+        json={"amount_minor": 4000, "received_on": "2026-12-25"},
+        headers={"Idempotency-Key": "fixture-credit-repayment-01"},
+    )
+    assert repayment.status_code == 201
+
+    report = client.get(
+        f"/businesses/{business_id}/financial-summary/period",
+        params={"start_date": "2026-12-23", "end_date": "2026-12-25"},
+    )
+    assert report.status_code == 200
+    assert report.json() == {
+        "business_id": str(business_id),
+        "currency_code": "NGN",
+        "start_date": "2026-12-23",
+        "end_date": "2026-12-25",
+        "cash_sales_minor": 6000,
+        "credit_sales_minor": 12000,
+        "sales_total_minor": 18000,
+        "expenses_minor": 0,
+        "repayments_received_minor": 4000,
+        "cash_received_minor": 10000,
+        "outstanding_customer_credit_minor": 8000,
+        "source_record_count": 2,
+        "repayment_count": 1,
+        "balance_as_of": "2026-12-25",
+    }
+
+    export = client.get(
+        f"/businesses/{business_id}/financial-records/export.csv",
+        params={"start_date": "2026-12-23", "end_date": "2026-12-25"},
+    )
+    assert export.status_code == 200
+    csv_text = export.content.decode("utf-8-sig")
+    assert "6000" in csv_text
+    assert "12000" in csv_text
+    assert "4000" in csv_text
+    assert "Corrected till total" in csv_text
+    assert "Duplicate entry" not in csv_text
+    assert "3000" not in csv_text
+    assert "credit_repayment" in csv_text
