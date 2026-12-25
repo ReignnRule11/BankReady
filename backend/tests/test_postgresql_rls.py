@@ -564,10 +564,15 @@ def test_postgresql_bounded_history_batches_and_cursor_pages_reconcile():
                 text("SELECT set_config('app.user_subject', :subject, true)"),
                 {"subject": "clerk_other_tenant"},
             )
-            assert session.execute(
-                text("SELECT id FROM financial_records WHERE business_id = :business_id"),
-                {"business_id": business_id},
-            ).scalars().all() == []
+            assert (
+                session.execute(
+                    text("SELECT id FROM financial_records WHERE business_id = :business_id"),
+                    {"business_id": business_id},
+                )
+                .scalars()
+                .all()
+                == []
+            )
     finally:
         with admin_engine.begin() as connection:
             connection.execute(
