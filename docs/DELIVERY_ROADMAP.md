@@ -33,7 +33,7 @@ Exit gate: CI passes; unauthorised and cross-business access tests pass on Postg
 - [x] Correct/void records with reason and append-only adjustment history.
 - [x] Add date-bounded summaries and CSV export; post-merge CI passes.
 - [x] Add hand-worked reconciliation fixture for corrections, voids, repayments, period summary and CSV export (SQLite API test).
-- [ ] Add PostgreSQL API-level reconciliation coverage using the restricted runtime role.
+- [x] Add PostgreSQL API-level reconciliation coverage using the restricted runtime role; post-merge CI passes.
 - [ ] Manually verify the API-backed workflow on Android.
 
 Exit gate: pilot user completes a representative workflow on Android; calculations reconcile exactly; PostgreSQL tenant isolation and write permissions are verified.
@@ -75,9 +75,8 @@ P0 work protects correctness, privacy, and the primary user journey. Avoid prema
 
 ## Suggested next issues
 
-1. Complete PostgreSQL API-level report reconciliation coverage and verify the restricted runtime role can only access its own tenant.
-2. Manually verify the API-backed ledger workflow on Android, including correction, void, repayment, period summary and CSV export.
-3. Add pagination or bounded-query strategy before financial history grows beyond the current in-memory report/export approach.
-4. Validate workflows with SMEs and an accounting domain reviewer.
+1. Manually verify the API-backed ledger workflow on Android, including cursor pagination, correction, void, repayment, period summary and CSV export.
+2. Validate workflows with SMEs and an accounting domain reviewer.
+3. Add streaming CSV response generation if pilot-scale exports demonstrate response-buffer memory pressure.
 
 Each issue needs an owner, acceptance criteria, test plan, and linked PR. Merge only after CI and review pass.
