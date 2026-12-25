@@ -31,8 +31,8 @@ Exit gate: CI passes; unauthorised and cross-business access tests pass on Postg
 - [x] Build deterministic lifetime financial summary endpoint.
 - [x] Add idempotent financial writes and atomic audit metadata.
 - [x] Correct/void records with reason and append-only adjustment history.
-- [x] Add date-bounded summaries and CSV export (implementation and focused tests added; CI validation pending).
-- [ ] Verify calculations against hand-worked fixtures and a PostgreSQL test database.
+- [x] Add date-bounded summaries and CSV export; post-merge CI passes.
+- [x] Add hand-worked reconciliation fixture for corrections, voids, repayments, period summary and CSV export (SQLite API test).\n- [ ] Add financial-report reconciliation fixtures against PostgreSQL in addition to the existing PostgreSQL RLS integration suite.
 - [ ] Manually verify the API-backed workflow on Android.
 
 Exit gate: pilot user completes a representative workflow on Android; calculations reconcile exactly; PostgreSQL tenant isolation and write permissions are verified.
