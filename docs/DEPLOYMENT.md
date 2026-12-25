@@ -17,10 +17,13 @@ Do not commit `.env`. Copy `backend/.env.example` to a local ignored `.env` only
 
 ## Required runtime configuration
 
-- `DATABASE_URL`: PostgreSQL URL for a restricted runtime role. Require TLS for managed database connections.
+- `APP_ENV=production`: enables fail-closed production configuration.
+- `DATABASE_URL`: PostgreSQL URL for a restricted runtime role. Production startup rejects a missing URL or SQLite. Require TLS for managed database connections.
 - `CLERK_JWT_KEY`: Clerk RS256 PEM public key, not a Clerk secret key.
 - `CLERK_ISSUER`: exact issuer for the production Clerk instance.
 - `CLERK_AUTHORIZED_PARTIES`: comma-separated exact frontend origins allowed by the API's Clerk `azp` check.
+
+Production mode also requires every Clerk token to contain an `azp` claim matching the non-empty `CLERK_AUTHORIZED_PARTIES` allowlist. Development/test mode retains the optional-azp behavior for compatibility.
 
 The sample values are placeholders, not working credentials. The API currently allows a missing `azp` claim; production Clerk token templates and the accepted claim policy must be verified before launch. Do not weaken issuer or signature validation to make a deployment pass.
 
