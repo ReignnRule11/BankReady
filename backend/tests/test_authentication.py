@@ -47,7 +47,6 @@ def make_token(private_key, **overrides):
 
 def test_valid_clerk_token_returns_verified_identity(clerk_keys):
     user = verify_clerk_token(make_token(clerk_keys))
-
     assert user.subject == "user_test_123"
     assert user.session_id == "sess_test_123"
 
@@ -68,6 +67,21 @@ def test_expired_token_is_rejected(clerk_keys):
 def test_untrusted_authorized_party_is_rejected(clerk_keys):
     with pytest.raises(HTTPException) as error:
         verify_clerk_token(make_token(clerk_keys, azp="https://attacker.example"))
+    assert error.value.status_code == 401
+
+
+def test_missing_authorized_party_is_rejected_in_production(clerk_keys, monkeypatch):
+    monkeypatch.setenv("APP_ENV", "production")
+    with pytest.raises(HTTPException) as error:
+        verify_clerk_token(make_token(clerk_keys, azp=None))
+    assert error.value.status_code == 401
+
+
+def test_authorized_party_requires_allowlist_in_production(clerk_keys, monkeypatch):
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.delenv("CLERK_AUTHORIZED_PARTIES")
+    with pytest.raises(HTTPException) as error:
+        verify_clerk_token(make_token(clerk_keys))
     assert error.value.status_code == 401
 
 
