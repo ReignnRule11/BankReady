@@ -23,9 +23,9 @@ Do not commit `.env`. Copy `backend/.env.example` to a local ignored `.env` only
 - `CLERK_ISSUER`: exact issuer for the production Clerk instance.
 - `CLERK_AUTHORIZED_PARTIES`: comma-separated exact frontend origins allowed by the API's Clerk `azp` check.
 
-Production mode also requires every Clerk token to contain an `azp` claim matching the non-empty `CLERK_AUTHORIZED_PARTIES` allowlist. Development/test mode retains the optional-azp behavior for compatibility.
+Production mode also requires every Clerk token to contain an `azp` claim matching the non-empty `CLERK_AUTHORIZED_PARTIES` allowlist. Development/test mode retains the optional-`azp` behavior for compatibility. Verify the actual Clerk session-token claims and frontend origin against this policy before launch.
 
-The sample values are placeholders, not working credentials. The API currently allows a missing `azp` claim; production Clerk token templates and the accepted claim policy must be verified before launch. Do not weaken issuer or signature validation to make a deployment pass.
+The sample values are placeholders, not working credentials. Do not weaken issuer, signature, expiry or authorized-party validation to make a deployment pass.
 
 ## Database migration and role separation
 
