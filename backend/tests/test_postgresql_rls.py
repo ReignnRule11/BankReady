@@ -402,7 +402,8 @@ def test_postgresql_api_reports_reconcile_corrections_voids_and_repayments():
                 json={"action": "void", "reason": "Duplicate entry"},
                 headers={"Idempotency-Key": "pg-fixture-expense-void-01"},
             )
-            assert correction.status_code == void.status_code == 201
+            assert correction.status_code == 201, correction.text
+            assert void.status_code == 201, void.text
 
             repayment = client.post(
                 f"/businesses/{business_id}/credit-sales/{credit.json()['id']}/repayments",
