@@ -451,13 +451,13 @@ def test_postgresql_api_reports_reconcile_corrections_voids_and_repayments():
             assert "3000" not in csv_text
             assert "credit_repayment" in csv_text
 
-            # The same runtime role must not see this tenant without its subject context.
+            # A different authenticated subject cannot read this tenant's report.
+            subject = "clerk_unrelated_user"
             unauthorised = client.get(
                 f"/businesses/{business_id}/financial-summary/period",
                 params={"start_date": "2026-12-23", "end_date": "2026-12-25"},
-                headers={},
             )
-            assert unauthorised.status_code in {401, 403}
+            assert unauthorised.status_code == 404
 
         with Session(admin_engine) as session:
             audit_count = session.query(AuditEvent).filter_by(business_id=business_id).count()
