@@ -4,8 +4,8 @@ import os
 import uuid
 from datetime import date
 
-import pytest
 from fastapi.testclient import TestClient
+import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
@@ -310,7 +310,6 @@ def test_rls_isolates_tenants_and_enforces_insert_only_writes():
             )
         app_engine.dispose()
         admin_engine.dispose()
-
 
 
 def test_postgresql_api_reports_reconcile_corrections_voids_and_repayments():
