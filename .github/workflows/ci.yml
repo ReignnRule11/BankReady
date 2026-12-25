@@ -88,3 +88,6 @@ jobs:
 
       - name: Run unit and PostgreSQL integration tests
         run: pytest
+
+      - name: Build deployment container
+        run: docker build -f Dockerfile -t bankready-api:ci .
