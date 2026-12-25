@@ -5,11 +5,15 @@ import uuid
 from datetime import date
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from app.models import Business, BusinessMembership, FinancialRecord
+from app.db import get_session
+from app.main import create_app
+from app.models import AuditEvent, Business, BusinessMembership, FinancialRecord
+from app.security.authentication import AuthenticatedUser, get_current_user
 
 APP_URL = os.getenv("TEST_POSTGRESQL_URL")
 ADMIN_URL = os.getenv("TEST_POSTGRESQL_ADMIN_URL")
@@ -311,13 +315,6 @@ def test_rls_isolates_tenants_and_enforces_insert_only_writes():
 
 def test_postgresql_api_reports_reconcile_corrections_voids_and_repayments():
     """Exercise period summary and CSV through the restricted PostgreSQL app role."""
-    from fastapi.testclient import TestClient
-
-    from app.db import get_session
-    from app.main import create_app
-    from app.models import AuditEvent
-    from app.security.authentication import AuthenticatedUser, get_current_user
-
     app_engine = create_engine(APP_URL, pool_pre_ping=True)
     admin_engine = create_engine(ADMIN_URL, pool_pre_ping=True)
     business_id = uuid.uuid4()
