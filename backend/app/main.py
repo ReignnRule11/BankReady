@@ -734,9 +734,7 @@ def create_app() -> FastAPI:
         )
         if limit < 1 or limit > 200:
             raise HTTPException(status_code=422, detail="limit must be between 1 and 200")
-        statement = select(FinancialRecord).where(
-            FinancialRecord.business_id == business_id
-        )
+        statement = select(FinancialRecord).where(FinancialRecord.business_id == business_id)
         if cursor:
             cursor_date, cursor_id = _decode_record_cursor(cursor)
             statement = statement.where(
@@ -749,9 +747,9 @@ def create_app() -> FastAPI:
                 )
             )
         records = session.scalars(
-            statement.order_by(
-                FinancialRecord.occurred_on.desc(), FinancialRecord.id.desc()
-            ).limit(limit + 1)
+            statement.order_by(FinancialRecord.occurred_on.desc(), FinancialRecord.id.desc()).limit(
+                limit + 1
+            )
         ).all()
         has_more = len(records) > limit
         page = records[:limit]
@@ -976,9 +974,8 @@ def create_app() -> FastAPI:
                 if end_date is None or event_date <= end_date:
                     if effective["record_type"] == "credit_sale":
                         credit_balance += amount
-                if (
-                    (start_date is None or event_date >= start_date)
-                    and (end_date is None or event_date <= end_date)
+                if (start_date is None or event_date >= start_date) and (
+                    end_date is None or event_date <= end_date
                 ):
                     period_record_count += 1
                     if effective["record_type"] == "cash_sale":
@@ -995,9 +992,8 @@ def create_app() -> FastAPI:
             for repayment in batch:
                 if end_date is None or repayment.received_on <= end_date:
                     all_repayments_as_of += repayment.amount_minor
-                if (
-                    (start_date is None or repayment.received_on >= start_date)
-                    and (end_date is None or repayment.received_on <= end_date)
+                if (start_date is None or repayment.received_on >= start_date) and (
+                    end_date is None or repayment.received_on <= end_date
                 ):
                     period_repayments_minor += repayment.amount_minor
                     period_repayment_count += 1
