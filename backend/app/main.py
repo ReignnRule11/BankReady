@@ -738,9 +738,7 @@ def create_app() -> FastAPI:
                 )
             return _repayment_response(existing, replayed=True)
 
-        _lock_financial_record(
-            session, business_id=business_id, record_id=credit_record_id
-        )
+        _lock_financial_record(session, business_id=business_id, record_id=credit_record_id)
         credit_sale = session.scalar(
             select(FinancialRecord).where(
                 FinancialRecord.id == credit_record_id,
