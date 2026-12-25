@@ -90,6 +90,17 @@ def _fingerprint(payload: BaseModel) -> str:
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
+def _lock_financial_record(
+    session: Session, *, business_id: uuid.UUID, record_id: uuid.UUID
+) -> None:
+    """Serialize mutations without granting the runtime role UPDATE access."""
+    if session.bind is not None and session.bind.dialect.name == "postgresql":
+        session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:lock_key, 0))"),
+            {"lock_key": f"bankready:financial-record:{business_id}:{record_id}"},
+        )
+
+
 def _record_response(record: FinancialRecord, *, replayed: bool = False) -> dict[str, object]:
     return {
         "id": str(record.id),
@@ -490,13 +501,12 @@ def create_app() -> FastAPI:
                 "replayed": True,
             }
 
+        _lock_financial_record(session, business_id=business_id, record_id=record_id)
         record = session.scalar(
-            select(FinancialRecord)
-            .where(
+            select(FinancialRecord).where(
                 FinancialRecord.id == record_id,
                 FinancialRecord.business_id == business_id,
             )
-            .with_for_update()
         )
         if record is None:
             raise HTTPException(status_code=404, detail="Financial record not found")
@@ -728,14 +738,13 @@ def create_app() -> FastAPI:
                 )
             return _repayment_response(existing, replayed=True)
 
+        _lock_financial_record(session, business_id=business_id, record_id=credit_record_id)
         credit_sale = session.scalar(
-            select(FinancialRecord)
-            .where(
+            select(FinancialRecord).where(
                 FinancialRecord.id == credit_record_id,
                 FinancialRecord.business_id == business_id,
                 FinancialRecord.record_type == "credit_sale",
             )
-            .with_for_update()
         )
         if credit_sale is None:
             raise HTTPException(status_code=404, detail="Credit sale not found")
