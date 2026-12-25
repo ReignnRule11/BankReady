@@ -561,6 +561,7 @@ def test_csv_export_rejects_reversed_dates(api):
     )
     assert response.status_code == 422
 
+
 def test_hand_worked_report_reconciles_corrections_voids_and_repayments(api):
     client, _engine, business_id = api
     base_url = f"/businesses/{business_id}/financial-records"
