@@ -748,7 +748,9 @@ def create_app() -> FastAPI:
         )
         effective_credit_sale = _effective_values(credit_sale, latest_adjustment)
         if effective_credit_sale["status"] == "void":
-            raise HTTPException(status_code=409, detail="A voided credit sale cannot receive repayments")
+            raise HTTPException(
+                status_code=409, detail="A voided credit sale cannot receive repayments"
+            )
         if payload.received_on < effective_credit_sale["occurred_on"]:
             raise HTTPException(
                 status_code=422,
