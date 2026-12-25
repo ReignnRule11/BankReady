@@ -103,7 +103,6 @@ def _lock_financial_record(
         )
 
 
-
 HISTORY_BATCH_SIZE = 500
 
 
@@ -1038,7 +1037,6 @@ def create_app() -> FastAPI:
         )
         if start_date and end_date and start_date > end_date:
             raise HTTPException(status_code=422, detail="start_date must not be after end_date")
-
 
         output = io.StringIO(newline="")
         writer = csv.writer(output)
